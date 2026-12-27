@@ -1,4 +1,4 @@
-# @kostaris/opencode-9router
+# opencode-9router-provider
 
 OpenCode plugin provider for [9Router](https://github.com/decolua/9router) — FREE AI Router & Token Saver. 40+ providers, 100+ models.
 
@@ -13,7 +13,7 @@ Registers 9Router as a custom provider in OpenCode with auto-discovery of models
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@kostaris/opencode-9router@latest"]
+  "plugin": ["opencode-9router-provider@latest"]
 }
 ```
 
@@ -26,7 +26,7 @@ Registers 9Router as a custom provider in OpenCode with auto-discovery of models
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@kostaris/opencode-9router@latest"]
+  "plugins": ["opencode-9router-provider@latest"]
 }
 ```
 
@@ -37,7 +37,7 @@ Or with plugin options (object form):
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "@kostaris/opencode-9router@latest",
+      "package": "opencode-9router-provider@latest",
       "options": {
         "baseURL": "http://localhost:20128",
         "apiKey": "{env:ROUTER_API_KEY}",
@@ -76,7 +76,7 @@ OpenCode V2 replaces the V1 `plugin` config key with `plugins` and the single-fu
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@kostaris/opencode-9router@latest"]
+  "plugins": ["opencode-9router-provider@latest"]
 }
 ```
 
@@ -97,7 +97,7 @@ Plugin options use the object form (`{ "package": ..., "options": { ... } }`) an
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "@kostaris/opencode-9router@latest",
+      "package": "opencode-9router-provider@latest",
       "options": {
         "baseURL": "http://localhost:20128",
         "apiKey": "{env:ROUTER_API_KEY}",
@@ -116,7 +116,7 @@ In V2, providers are declared under the `providers` key. Each 9router-family pro
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@kostaris/opencode-9router@latest"],
+  "plugins": ["opencode-9router-provider@latest"],
   "providers": {
     "9router": {
       "name": "9Router",
@@ -160,7 +160,7 @@ V2 reads `id`/`setup`; V1 (1.18.29+) reads `server`. The named `NineRouterPlugin
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@kostaris/opencode-9router@latest"]
+  "plugin": ["opencode-9router-provider@latest"]
 }
 ```
 
@@ -173,7 +173,7 @@ Add one or more 9Router-family providers with custom options:
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@kostaris/opencode-9router@latest"],
+  "plugin": ["opencode-9router-provider@latest"],
   "provider": {
     "9router": {
       "npm": "@ai-sdk/openai-compatible",
@@ -298,7 +298,7 @@ for example, should not advertise a frontier context window).
   {
     "plugins": [
       {
-        "package": "@kostaris/opencode-9router@latest",
+        "package": "opencode-9router-provider@latest",
         "options": {
           "modelOverrides": {
             "my-combo": { "thinkingLevels": ["low", "high"] }
@@ -389,7 +389,7 @@ for example, should not advertise a frontier context window).
 ## How It Works
 
 ```
-opencode.json "plugin": ["@kostaris/opencode-9router@latest"]
+opencode.json "plugin": ["opencode-9router-provider@latest"]
   ↓
 Plugin loads at startup detects 9Router-family providers in config
   ↓

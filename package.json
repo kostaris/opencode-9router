@@ -1,5 +1,5 @@
 {
-  "name": "@kostaris/opencode-9router",
+  "name": "opencode-9router-provider",
   "version": "0.3.0",
   "description": "OpenCode plugin provider for 9Router — FREE AI Router & Token Saver. 40+ providers, 100+ models.",
   "author": "Alexandros Kostaris",
