@@ -1,4 +1,5 @@
-import type { ModelConfig, ModelLimits } from "./types.js";
+import type { ModelConfig, ModelLimits, TokenLimitValue } from "./types.js";
+import { toPositiveInt } from "./utils.js";
 
 // ── Model Curation ─────────────────────────────────────────
 //
@@ -52,6 +53,32 @@ export function toThinkingLevels(values: readonly unknown[]): string[] {
   ))];
 }
 
+const MODALITIES = ["text", "audio", "image", "video", "pdf"];
+
+/** Keep only well-typed override fields: a bad one must not break discovery. */
+function sanitizeOverride(raw: Record<string, unknown>): ModelConfig {
+  const out: Record<string, unknown> = {};
+  if (typeof raw.name === "string") out.name = raw.name;
+  for (const field of ["attachment", "reasoning", "temperature", "tool_call", "search"]) {
+    if (typeof raw[field] === "boolean") out[field] = raw[field];
+  }
+  const limit: Record<string, number> = {};
+  for (const field of ["context", "output"]) {
+    const value = toPositiveInt((raw.limit as Record<string, TokenLimitValue> | undefined)?.[field]);
+    if (value !== undefined) limit[field] = value;
+  }
+  if (Object.keys(limit).length) out.limit = limit;
+  const modalities: Record<string, string[]> = {};
+  for (const field of ["input", "output"]) {
+    const values = (raw.modalities as Record<string, unknown> | undefined)?.[field];
+    if (Array.isArray(values)) modalities[field] = values.filter((v) => MODALITIES.includes(v));
+  }
+  if (Object.keys(modalities).length) out.modalities = modalities;
+  // An explicit [] removes all levels; a non-array is ignored.
+  if (Array.isArray(raw.thinkingLevels)) out.thinkingLevels = toThinkingLevels(raw.thinkingLevels);
+  return out as ModelConfig;
+}
+
 /**
  * Normalize curation options coming from untyped config. Invalid entries are
  * dropped rather than throwing: a bad option should never block discovery.
@@ -68,14 +95,7 @@ export function normalizeCuration(value: unknown): CurationOptions {
   if (typeof raw.modelOverrides === "object" && raw.modelOverrides !== null) {
     for (const [id, override] of Object.entries(raw.modelOverrides as Record<string, unknown>)) {
       if (typeof id === "string" && id.trim() && typeof override === "object" && override !== null && !Array.isArray(override)) {
-        const entry = { ...override } as ModelConfig;
-        // An explicit [] removes all levels; a non-array is ignored.
-        if (Array.isArray(entry.thinkingLevels)) {
-          entry.thinkingLevels = toThinkingLevels(entry.thinkingLevels);
-        } else {
-          delete entry.thinkingLevels;
-        }
-        modelOverrides[id] = entry;
+        modelOverrides[id] = sanitizeOverride(override as Record<string, unknown>);
       }
     }
   }
@@ -101,6 +121,15 @@ export function mergeOverride(base: ModelConfig, override: Partial<ModelConfig>)
   const merged: ModelConfig = { ...base, ...override };
   if (base.limit || override.limit) {
     merged.limit = { ...(base.limit ?? {}), ...((override.limit ?? {}) as ModelLimits) };
+  }
+  if (override.modalities) {
+    const current = base.modalities ?? { input: ["text" as const], output: ["text" as const] };
+    merged.modalities = { ...current, ...override.modalities };
+  }
+  // Turning reasoning or text output off also drops the discovered levels.
+  const noText = override.modalities?.output?.includes("text") === false;
+  if ((override.reasoning === false || noText) && !override.thinkingLevels) {
+    merged.thinkingLevels = [];
   }
   return merged;
 }

@@ -83,11 +83,20 @@ export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
           entry.name ??= key;
           entry.api = apiURL;
           entry.options = { ...(entry.options as Record<string, unknown>), baseURL: apiURL };
-          entry.models = Object.fromEntries(Object.entries(discovered ?? {}).map(([id, { thinkingLevels: _levels, ...model }]) => {
+          // Discovery only fills gaps: anything the user configured wins, and
+          // configured models survive even when discovery does not list them.
+          const models: Record<string, Record<string, unknown>> = { ...(entry.models as Record<string, Record<string, unknown>>) };
+          // V1 gets no thinking levels, so both level fields are dropped.
+          for (const [id, { thinkingLevels: _levels, variants: _variants, limit, ...model }] of Object.entries(discovered ?? {})) {
+            const configured = Object.hasOwn(models, id) ? models[id] : undefined;
             // V1 accepts limits only as a complete pair. V2 can fill either missing bound.
-            const { limit, ...withoutLimit } = model;
-            return [id, limit?.context !== undefined && limit.output !== undefined ? model : withoutLimit];
-          }));
+            const complete = limit?.context !== undefined && limit.output !== undefined;
+            models[id] = { ...model, ...(complete ? { limit } : {}), ...configured };
+            if (complete && configured?.limit) {
+              models[id].limit = { ...limit, ...(configured.limit as object) };
+            }
+          }
+          entry.models = models;
 
           return { key, discovered, apiURL };
         }),

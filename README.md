@@ -4,7 +4,7 @@ OpenCode plugin provider for [9Router](https://github.com/decolua/9router) — F
 
 Registers 9Router as a custom provider in OpenCode with auto-discovery of models.
 
-> **Dual V1 + V2 support.** This package ships a single entrypoint that works on both **OpenCode V1** (via the V1 `server` hook, OpenCode `1.18.29`+) and **OpenCode V2** (via the V2 `Plugin.define({ id, setup })` API). The discovery core is shared; only the plugin entrypoint differs. No separate package is needed.
+> **Dual V1 + V2 support.** This package ships a single entrypoint that works on both **OpenCode V1** (via the V1 `server` hook, OpenCode `1.18.29`+) and **OpenCode V2** (via the V2 `{ id, setup }` plugin shape). The discovery core is shared; only the plugin entrypoint differs. No separate package is needed.
 
 ## Quick Start
 
@@ -67,7 +67,7 @@ The plugin will auto-discover models from `http://localhost:20128` (default).
 
 ## OpenCode V2
 
-OpenCode V2 replaces the V1 `plugin` config key with `plugins` and the single-function plugin shape with `Plugin.define({ id, setup })`. This package handles both — the same published entrypoint is loaded by V1 and V2.
+OpenCode V2 replaces the V1 `plugin` config key with `plugins` and the single-function plugin shape with `{ id, setup }`. This package handles both — the same published entrypoint is loaded by V1 and V2.
 
 ### Configure (V2)
 
@@ -321,6 +321,14 @@ for example, should not advertise a frontier context window).
   supported. In V2 the options may live on the plugin (applies to every
   `9router*` provider) or on an individual `providers[]` entry, where an entry's
   `excludeModels` replaces the global list and `modelOverrides` merge per ID.
+  A `providers[]` entry is matched to a provider by its `key`; an omitted
+  `baseURL`/`apiKey` comes from that provider's `settings`, then the plugin
+  options. A key is never sent to a different URL than the one it was set with.
+  V2 ignores curation and cache options placed in `providers.<id>.settings`.
+- **Precedence:** models you define in `opencode.json` win over discovery and are
+  kept even if excluded or not discovered. In overrides, only `name`, `limit`,
+  `modalities`, `attachment`, `reasoning`, `temperature`, `tool_call`, `search`
+  and `thinkingLevels` are read; invalid values are ignored.
 
 ### Disable cache
 
@@ -391,7 +399,7 @@ Provider appears in /models
 
 ### Cache storage
 
-Cache files are stored at `~/.cache/opencode-9router/discovery-{base64url}.json`, one per unique `baseURL`. The cache directory also stores the models.dev capability catalog (`models-dev.json`).
+Cache files are stored at `~/.cache/opencode-9router/discovery-{providerKey}-{base64url}.json` (under `XDG_CACHE_HOME` if set), one per provider and `baseURL`. The cache directory also stores the models.dev capability catalog (`models-dev.json`).
 
 ## Changelog
 
@@ -492,7 +500,9 @@ opencode-9router/
   src/
     index.ts          # Dual V1 + V2 package entry
     plugin.ts         # V1 plugin entry (provider registration + config hook)
-    v2.ts             # V2 plugin entry (Plugin.define + provider transform)
+    v2.ts             # V2 plugin entry (setup + provider transform)
+    curation.ts       # excludeModels / modelOverrides
+    host.ts           # Inlined host defaults (no runtime dependencies)
     v2-map.ts         # V1 ModelConfig → V2 Model.Info mapping
     discovery.ts      # Model discovery pipeline
     capabilities.ts   # Capability resolution (catalog + per-model API)

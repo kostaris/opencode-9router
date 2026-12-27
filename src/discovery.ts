@@ -118,7 +118,9 @@ export async function discoverModels(
 
     return curate(models);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    let msg = err instanceof Error ? err.message : String(err);
+    // Header validation errors quote the value, which would log the key.
+    if (apiKey?.trim()) msg = msg.replaceAll(apiKey.trim(), "***");
     await log("warn", `[discovery] Fetch threw for ${apiURL}/models: ${msg}`);
     // ── Stale cache fallback: return expired cache if fetch failed ──
     log("info", `[discovery] Fetch failed for ${baseURL}, trying stale cache fallback`);

@@ -40,7 +40,7 @@
   "scripts": {
     "build": "tsc",
     "pretest": "npm run build",
-    "test": "node test-minimal.mjs && node test-limit.mjs && node test-combo.mjs && node test-curation.mjs && node test-v2.mjs && node --test test-discovery.mjs",
+    "test": "node test-minimal.mjs && node test-limit.mjs && node test-combo.mjs && node test-curation.mjs && node test-v2.mjs && node test-regressions.mjs && node --test test-discovery.mjs",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
@@ -55,5 +55,24 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "homepage": "https://github.com/kostaris/opencode-9router#readme",
+  "bugs": {
+    "url": "https://github.com/kostaris/opencode-9router/issues"
+  },
+  "peerDependencies": {
+    "@opencode-ai/plugin": "^1.19.6",
+    "@opencode/plugin": "^2.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@opencode/plugin": {
+      "optional": true
+    },
+    "@opencode-ai/plugin": {
+      "optional": true
+    }
   }
 }

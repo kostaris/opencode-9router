@@ -107,6 +107,23 @@ function normalizeProviderList(value: unknown): ExistingProvider[] {
 // ── Target resolution ───────────────────────────────────────
 
 /**
+ * Pick the endpoint from the first layer that defines it. A key is only taken
+ * from a layer that names no other URL, so it is never sent elsewhere.
+ */
+function resolveEndpoint(
+  ...layers: Array<Record<string, unknown> | undefined>
+): { baseURL: string; apiKey?: string } {
+  const canonical = (url: string) => ensureAPIPath(normalizeBaseURL(url));
+  const baseURL =
+    layers.map((layer) => asString(layer?.baseURL)).find(Boolean) ?? DEFAULT_BASE_URL;
+  const keyLayer = layers.find((layer) => {
+    const url = asString(layer?.baseURL);
+    return asString(layer?.apiKey) && (!url || canonical(url) === canonical(baseURL));
+  });
+  return { baseURL, apiKey: asString(keyLayer?.apiKey) };
+}
+
+/**
  * Resolve the set of 9router-family providers to manage. Explicit plugin
  * options win, existing provider records (whose id starts with `9router`) are
  * merged in, and a default `9router` provider is registered when nothing else
@@ -122,6 +139,11 @@ function resolveTargets(
   const optCacheTTL = asNumber(options.cacheTTL) ?? DISCOVERY_CACHE_TTL;
   const optTimeout = asNumber(options.discoveryTimeout) ?? DISCOVERY_TIMEOUT;
   const optCuration = normalizeCuration(options);
+  // A global key without a URL belongs to the default URL only.
+  const optEndpoint = {
+    baseURL: asString(options.baseURL) ?? DEFAULT_BASE_URL,
+    apiKey: options.apiKey,
+  };
 
   // 1. Explicit `providers` array from plugin options.
   const optProviders = Array.isArray(options.providers) ? options.providers : [];
@@ -134,8 +156,7 @@ function resolveTargets(
       name:
         asString(entry.name) ??
         (key === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : key),
-      baseURL: asString(entry.baseURL) ?? DEFAULT_BASE_URL,
-      apiKey: asString(entry.apiKey),
+      ...resolveEndpoint(entry, existing.find((info) => info.id === key)?.settings, optEndpoint),
       cacheEnabled: asBoolean(entry.cache) ?? optCache,
       cacheTTL: asNumber(entry.cacheTTL) ?? optCacheTTL,
       discoveryTimeout: asNumber(entry.discoveryTimeout) ?? optTimeout,
@@ -148,13 +169,11 @@ function resolveTargets(
     const id = info?.id;
     if (typeof id !== "string" || !id.startsWith(PLUGIN_NAME)) continue;
     if (targets.has(id)) continue;
-    const settings = (info.settings ?? {}) as Record<string, unknown>;
     targets.set(id, {
       key: id,
       name:
         asString(info.name) ?? (id === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : id),
-      baseURL: asString(settings.baseURL) ?? DEFAULT_BASE_URL,
-      apiKey: asString(settings.apiKey),
+      ...resolveEndpoint(info.settings, optEndpoint),
       cacheEnabled: optCache,
       cacheTTL: optCacheTTL,
       discoveryTimeout: optTimeout,
@@ -167,8 +186,7 @@ function resolveTargets(
     targets.set(PLUGIN_NAME, {
       key: PLUGIN_NAME,
       name: PROVIDER_DISPLAY_NAME,
-      baseURL: asString(options.baseURL) ?? DEFAULT_BASE_URL,
-      apiKey: asString(options.apiKey),
+      ...resolveEndpoint(optEndpoint),
       cacheEnabled: optCache,
       cacheTTL: optCacheTTL,
       discoveryTimeout: optTimeout,
@@ -251,15 +269,15 @@ export const nineRouterV2: Plugin.Plugin = {
               `[${target.key}] Failed to discover models from ${apiURL}. Check if the service is running and accessible.`,
             );
           }
+          const info = buildProviderInfo(target.key, target.name, apiURL, target.apiKey);
+          // A failed refresh keeps the last inventory from the same endpoint.
+          const previous = source.providers.find(
+            (provider) => provider.key === target.key && provider.info.settings?.baseURL === apiURL,
+          );
           return {
             key: target.key,
-            info: buildProviderInfo(
-              target.key,
-              target.name,
-              apiURL,
-              target.apiKey,
-            ),
-            models: toModelInfos(target.key, models ?? {}),
+            info,
+            models: models ? toModelInfos(target.key, models) : (previous?.models ?? []),
           };
         }),
       );
