@@ -1,5 +1,5 @@
-import { Plugin, Provider } from "@opencode/plugin";
-import type { PluginOptions } from "@opencode/plugin";
+import type { Plugin, PluginOptions, Provider } from "@opencode/plugin";
+import { emptyProviderInfo } from "./host.js";
 import {
   DEFAULT_BASE_URL,
   DISCOVERY_CACHE_TTL,
@@ -180,7 +180,7 @@ function buildProviderInfo(
   apiKey?: string,
 ): Provider.Info {
   return {
-    ...Provider.Info.empty(Provider.ID.make(key)),
+    ...emptyProviderInfo(key),
     name,
     activation: "enabled",
     package: OPENAI_COMPATIBLE_PACKAGE,
@@ -196,7 +196,7 @@ function buildProviderInfo(
  * provider, publishes them as provider source definitions, and refreshes
  * captured inventories as config providers and model lists change.
  */
-export const nineRouterV2: Plugin.Plugin = Plugin.define({
+export const nineRouterV2: Plugin.Plugin = {
   id: PLUGIN_NAME,
   async setup(ctx) {
     const log: DiscoveryLogger = async (level, message) => {
@@ -376,4 +376,4 @@ export const nineRouterV2: Plugin.Plugin = Plugin.define({
       await refreshTask;
     };
   },
-});
+};

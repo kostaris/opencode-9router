@@ -1,4 +1,5 @@
-import { Model, Provider } from "@opencode/plugin";
+import type { Model } from "@opencode/plugin";
+import { defaultModelInfo } from "./host.js";
 import type { ModelConfig } from "./types.js";
 
 // ── V1 ModelConfig → V2 Model.Info Mapping ──────────────────
@@ -31,7 +32,7 @@ function mapOutputModalities(config: ModelConfig): string[] {
 function mapVariants(config: ModelConfig): Model.Info["variants"] {
   if (config.thinkingLevels !== undefined) {
     return config.thinkingLevels.map((level) => ({
-      id: Model.VariantID.make(level),
+      id: level as Model.VariantID,
       body: { reasoning_effort: level },
     }));
   }
@@ -39,14 +40,14 @@ function mapVariants(config: ModelConfig): Model.Info["variants"] {
     return [];
   }
   return Object.entries(config.variants).map(([id, settings]) => ({
-    id: Model.VariantID.make(id),
+    id: id as Model.VariantID,
     settings: settings as Model.Settings,
   }));
 }
 
 /**
  * Map a single discovered V1 `ModelConfig` fragment onto a V2 `Model.Info`,
- * based on `Model.Info.default(providerID, modelID)` and overriding the fields
+ * based on `defaultModelInfo(providerID, modelID)` and overriding the fields
  * 9Router discovery enriches. V2 requires both `limit.context` and
  * `limit.output` as numbers, so fallbacks are applied when discovery omitted
  * them.
@@ -56,10 +57,7 @@ export function toModelInfo(
   modelID: string,
   config: ModelConfig,
 ): Model.Info {
-  const base = Model.Info.default(
-    Provider.ID.make(providerID),
-    Model.ID.make(modelID),
-  );
+  const base = defaultModelInfo(providerID, modelID);
 
   const info: Model.Info = {
     ...base,

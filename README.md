@@ -143,12 +143,10 @@ If no 9router-family provider exists, the plugin registers a default `9router` p
 The default export exposes both implementations:
 
 ```ts
-import { Plugin } from "@opencode/plugin"
 import { NineRouterPlugin } from "./plugin.js"   // V1
 import { nineRouterV2 } from "./v2.js"           // V2
 
-const v2 = Plugin.define(nineRouterV2)
-export default { id: v2.id, setup: v2.setup, server: NineRouterPlugin }
+export default { id: nineRouterV2.id, setup: nineRouterV2.setup, server: NineRouterPlugin }
 export { NineRouterPlugin }
 ```
 

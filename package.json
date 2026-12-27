@@ -43,12 +43,10 @@
     "test": "node test-minimal.mjs && node test-limit.mjs && node test-combo.mjs && node test-v2.mjs && node --test test-discovery.mjs",
     "prepublishOnly": "npm run build"
   },
-  "dependencies": {
-    "@opencode/plugin": "^2.6.7"
-  },
   "devDependencies": {
     "@opencode-ai/plugin": "^1.19.6",
     "@opencode-ai/sdk": "^1.19.6",
+    "@opencode/plugin": "^2.6.7",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.3"
   },
