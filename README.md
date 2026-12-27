@@ -42,7 +42,6 @@ Or with plugin options (object form):
         "baseURL": "http://localhost:20128",
         "apiKey": "{env:ROUTER_API_KEY}",
         "cache": true,
-        "cacheTTL": 10800000,
         "discoveryTimeout": 30000
       }
     }
@@ -55,8 +54,10 @@ The plugin will auto-discover models from `http://localhost:20128` (default).
 ## Features
 
 - **Auto-discover models** — Models from 9Router are automatically detected on startup
-- **Smart caching** — Discovery results cached for 3 hours (configurable) for instant subsequent loads
-- **Stale fallback** — If the backend is unreachable, returns cached models instead of failing
+- **Always live** — Models are fetched on startup and, on V2, every minute
+- **Offline fallback** — If the backend is unreachable, the last saved model list is used
+- **Quiet** — Only warnings and errors are logged; on V2 a persisting problem is logged once
+- **Provider names** — Known ID prefixes show as names (e.g. `cx/` as OpenAI Codex)
 - **Configurable timeout** — Adjustable discovery timeout (default 30s) for slow backends
 - **Dynamic model list** — All models from 9Router are available, including custom combos
 - **Route metadata** — Discovery uses modality flags, tool support, and token limits from `/v1/models`. Legacy lookups fill missing fields.
@@ -100,7 +101,6 @@ Plugin options use the object form (`{ "package": ..., "options": { ... } }`) an
         "baseURL": "http://localhost:20128",
         "apiKey": "{env:ROUTER_API_KEY}",
         "cache": true,
-        "cacheTTL": 10800000,
         "discoveryTimeout": 30000
       }
     }
@@ -136,7 +136,7 @@ In V2, providers are declared under the `providers` key. Each 9router-family pro
 }
 ```
 
-If no 9router-family provider exists, the plugin registers a default `9router` provider pointing at `http://localhost:20128`. A background refresh re-discovers models and calls `ctx.provider.reload()` every 5 minutes; the discovery interval is cleaned up when the plugin unloads.
+If no 9router-family provider exists, the plugin registers a default `9router` provider pointing at `http://localhost:20128`. A background refresh re-discovers models and calls `ctx.provider.reload()` every minute when something changed; the discovery interval is cleaned up when the plugin unloads.
 
 ### Dual V1 + V2 entrypoint
 
@@ -181,7 +181,6 @@ Add one or more 9Router-family providers with custom options:
         "baseURL": "https://your-9router-endpoint.example.com/v1",
         "apiKey": "{env:ROUTER_API_KEY}",
         "cache": true,
-        "cacheTTL": 10800000,
         "discoveryTimeout": 60000
       }
     },
@@ -233,8 +232,7 @@ opencode
 | --------------------- | --------- | ----------- | ------------------------------------------------------ |
 | `baseURL`               | `string`    | `http://localhost:20128` | 9Router API endpoint                                   |
 | `apiKey`                | `string`    | —           | API key (if required by backend)                       |
-| `cache`                 | `boolean`   | `true`      | Cache discovery results to `~/.cache/opencode-9router/` |
-| `cacheTTL`              | `number`    | `10800000` (3h) | Cache TTL in milliseconds                           |
+| `cache`                 | `boolean`   | `true`      | Save the model list to `~/.cache/opencode-9router/` as offline fallback |
 | `discoveryTimeout`      | `number`    | `30000` (30s)  | Timeout for `/v1/models` request in milliseconds     |
 | `excludeModels`         | `string[]`  | `[]`        | Glob patterns (`*` wildcard, case-insensitive) of model IDs to hide |
 | `modelOverrides`        | `object`    | `{}`        | Per-model config overrides keyed by exact model ID (e.g. custom token limits) |
@@ -258,8 +256,7 @@ opencode
       "name": "Remote API",
       "options": {
         "baseURL": "https://your-9router-endpoint.example.com/v1",
-        "apiKey": "{env:ROUTER_API_KEY}",
-        "cacheTTL": 3600000
+        "apiKey": "{env:ROUTER_API_KEY}"
       }
     }
   }
@@ -396,12 +393,9 @@ opencode.json "plugin": ["@kostaris/opencode-9router@latest"]
 Plugin loads at startup detects 9Router-family providers in config
   ↓
 For each provider:
-  1. Check local cache (~/.cache/opencode-9router/discovery-*.json)
-     └─ Fresh cache (≤3h) → return cached models instantly
-  2. If cache miss/stale:
-     └─ GET {baseURL}/v1/models with 30s timeout (configurable)
-     └─ If OK → register live models + save to cache
-     └─ If fail → fallback to stale cache (if exists), else skip
+  GET {baseURL}/v1/models with 30s timeout (configurable)
+     └─ If OK → register live models + save a copy
+     └─ If fail → use the saved copy (if it exists), else skip
   ↓
 config hook creates/updates provider with discovered models
   ↓
@@ -413,6 +407,12 @@ Provider appears in /models
 Cache files are stored at `~/.cache/opencode-9router/discovery-{providerKey}-{base64url}.json` (under `XDG_CACHE_HOME` if set), one per provider and `baseURL`. The cache directory also stores the models.dev capability catalog (`models-dev.json`).
 
 ## Changelog
+
+### v0.3.0 — Live and quiet
+- Always fetch live; the cache is only the offline fallback. `cacheTTL` is ignored
+- V2 refreshes every minute (was 5)
+- Log only warnings and errors
+- Provider display names from 9Router's registry
 
 ### v0.2.0 — Model curation
 - `excludeModels` and `modelOverrides` (upstream PR #17, donwrightdesigns)

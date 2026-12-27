@@ -52,29 +52,6 @@ function discoveryCacheFile(baseURL: string, providerKey: string): string {
 }
 
 /**
- * Read a valid (fresh) discovery cache entry.
- * Returns `null` if missing, stale, or corrupted.
- */
-export function readDiscoveryCache(
-  baseURL: string,
-  ttl: number,
-  providerKey: string,
-): Record<string, ModelConfig> | null {
-  const cacheFile = discoveryCacheFile(baseURL, providerKey);
-  try {
-    if (existsSync(cacheFile)) {
-      const stat = statSync(cacheFile);
-      if (Date.now() - stat.mtimeMs < ttl) {
-        return parseDiscoveryCache(readFileSync(cacheFile, "utf-8"));
-      }
-    }
-  } catch {
-    // Corrupted or unreadable — ignore
-  }
-  return null;
-}
-
-/**
  * Parse the current discovery format, optionally accepting the pre-migration
  * format for offline fallback.
  */

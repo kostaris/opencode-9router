@@ -30,7 +30,7 @@ function fixture(t, rows, info = {}, catalog = {}) {
     return Object.hasOwn(info, id) ? Response.json(info[id]) : new Response(null, { status: 404 });
   });
   return { cacheHome, lookups, discover: (cache = false) =>
-    discoverModels(baseURL, "fixture", cache, 60000, 1000, "9router", quiet) };
+    discoverModels(baseURL, "fixture", cache, 1000, "9router", quiet) };
 }
 
 test("keeps route capabilities when per-model info is missing and model names collide", async (t) => {

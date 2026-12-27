@@ -1,5 +1,5 @@
 import type { ModelConfig, RouterModelInfo } from "./types.js";
-import { readDiscoveryCache, readStaleDiscoveryCache, writeDiscoveryCache } from "./cache.js";
+import { readStaleDiscoveryCache, writeDiscoveryCache } from "./cache.js";
 import { forceComboConfig, isComboModel, mapRouterCapabilities, resolveCapabilitiesBatch } from "./capabilities.js";
 import { DEFAULT_THINKING_LEVELS } from "./constants.js";
 import type { CurationOptions } from "./curation.js";
@@ -15,14 +15,13 @@ export type DiscoveryLogger = (
 ) => Promise<void>;
 /**
  * Discover models from a 9Router-compatible API. Use the catalog and per-model
- * lookup to fill gaps in exact route metadata. Results are
- * cached; an expired cache entry is used as fallback when the fetch fails.
+ * lookup to fill gaps in exact route metadata. Always fetches live; the cache
+ * is only the fallback when the fetch fails.
  */
 export async function discoverModels(
   baseURL: string,
   apiKey: string | undefined,
   cacheEnabled: boolean,
-  cacheTTL: number,
   discoveryTimeout: number,
   providerKey: string,
   log: DiscoveryLogger,
@@ -43,16 +42,6 @@ export async function discoverModels(
     }
     return curated;
   };
-
-  // ── Cache hit: return fresh cached models ──
-  if (cacheEnabled) {
-    const cached = readDiscoveryCache(baseURL, cacheTTL, providerKey);
-    if (cached) {
-      log("info", `[discovery] Cache HIT for ${baseURL} (${Object.keys(cached).length} models)`);
-      return curate(cached);
-    }
-  }
-  log("info", `[discovery] Cache MISS for ${baseURL}, fetching with ${discoveryTimeout}ms timeout`);
 
   const apiURL = ensureAPIPath(baseURL);
   try {
@@ -93,7 +82,9 @@ export async function discoverModels(
     }
 
     // Enrich with capabilities
-    const capabilities = await resolveCapabilitiesBatch(modelIds, apiURL, apiKey, comboIds);
+    // Rows that already carry capabilities need no per-model request.
+    const described = new Set(data.data.filter((m) => m.capabilities).map((m) => m.id));
+    const capabilities = await resolveCapabilitiesBatch(modelIds, apiURL, apiKey, comboIds, described);
     for (const model of data.data) {
       // Keep existing combo defaults (including their variants) as fallback.
       // The exact route's declarations still override conflicting fields.

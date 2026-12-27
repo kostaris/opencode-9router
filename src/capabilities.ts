@@ -274,6 +274,7 @@ export async function resolveCapabilitiesBatch(
   apiURL: string,
   apiKey?: string,
   comboIds?: ReadonlySet<string>,
+  described?: ReadonlySet<string>,
 ): Promise<Record<string, Partial<ModelConfig>>> {
   const capabilities: Record<string, Partial<ModelConfig>> = {};
 
@@ -294,7 +295,7 @@ export async function resolveCapabilitiesBatch(
         resolved = true;
       }
     }
-    if (!resolved) {
+    if (!resolved && !described?.has(id)) {
       pendingIds.push(id);
     }
   }

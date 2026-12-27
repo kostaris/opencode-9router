@@ -2,7 +2,6 @@ import type { Plugin, PluginOptions, Provider } from "@opencode/plugin";
 import { emptyProviderInfo } from "./host.js";
 import {
   DEFAULT_BASE_URL,
-  DISCOVERY_CACHE_TTL,
   DISCOVERY_TIMEOUT,
   PLUGIN_NAME,
   PROVIDER_DISPLAY_NAME,
@@ -19,7 +18,7 @@ import { toModelInfos } from "./v2-map.js";
 export const OPENAI_COMPATIBLE_PACKAGE = "@opencode/ai/providers/openai-compatible";
 
 /** How often captured discovery data is refreshed and replayed. */
-export const REFRESH_INTERVAL = 5 * 60 * 1000;
+export const REFRESH_INTERVAL = 60 * 1000;
 
 /** Bounded retries for config providers registered after external plugin setup. */
 export const CONFIG_PROVIDER_RETRY_DELAYS = [0, 100, 500, 1500, 5000] as const;
@@ -40,7 +39,6 @@ interface ProviderTarget {
   /** False keeps the key out of the published provider settings. */
   publishKey?: boolean;
   cacheEnabled: boolean;
-  cacheTTL: number;
   discoveryTimeout: number;
   curation: CurationOptions;
 }
@@ -162,7 +160,6 @@ function resolveTargets(
   const targets = new Map<string, ProviderTarget>();
 
   const optCache = asBoolean(options.cache) ?? true;
-  const optCacheTTL = asNumber(options.cacheTTL) ?? DISCOVERY_CACHE_TTL;
   const optTimeout = asNumber(options.discoveryTimeout) ?? DISCOVERY_TIMEOUT;
   const optCuration = normalizeCuration(options);
   // A global key without a URL belongs to the default URL only.
@@ -189,7 +186,6 @@ function resolveTargets(
         (key === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : key),
       ...endpoint,
       cacheEnabled: asBoolean(entry.cache) ?? optCache,
-      cacheTTL: asNumber(entry.cacheTTL) ?? optCacheTTL,
       discoveryTimeout: asNumber(entry.discoveryTimeout) ?? optTimeout,
       curation: mergeCuration(optCuration, normalizeCuration(entry)),
     });
@@ -206,7 +202,6 @@ function resolveTargets(
         asString(info.name) ?? (id === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : id),
       ...resolveEndpoint(info.settings, optEndpoint),
       cacheEnabled: optCache,
-      cacheTTL: optCacheTTL,
       discoveryTimeout: optTimeout,
       curation: optCuration,
     });
@@ -219,7 +214,6 @@ function resolveTargets(
       name: PROVIDER_DISPLAY_NAME,
       ...resolveEndpoint(optEndpoint),
       cacheEnabled: optCache,
-      cacheTTL: optCacheTTL,
       discoveryTimeout: optTimeout,
       curation: optCuration,
     });
@@ -255,15 +249,15 @@ function buildProviderInfo(
 export const nineRouterV2: Plugin.Plugin = {
   id: PLUGIN_NAME,
   async setup(ctx) {
+    // Problems only, and a problem that persists across refreshes is said once.
+    let reported = new Set<string>();
+    let current = new Set<string>();
     const log: DiscoveryLogger = async (level, message) => {
-      const line = `[9router-provider] ${message}`;
-      if (level === "error") {
-        console.error(line);
-      } else if (level === "warn") {
-        console.warn(line);
-      } else if (level === "info") {
-        console.log(line);
-      }
+      if (level !== "warn" && level !== "error") return;
+      current.add(message);
+      if (reported.has(message)) return;
+      reported.add(message);
+      console[level](`[9router-provider] ${message}`);
     };
 
     const source: { providers: CapturedProvider[] } = { providers: [] };
@@ -283,7 +277,6 @@ export const nineRouterV2: Plugin.Plugin = {
             normalizedURL,
             target.apiKey,
             target.cacheEnabled,
-            target.cacheTTL,
             target.discoveryTimeout,
             target.key,
             log,
@@ -382,7 +375,9 @@ export const nineRouterV2: Plugin.Plugin = {
         try {
           while (refreshPending && !disposed) {
             refreshPending = false;
+            current = new Set();
             await refresh();
+            reported = current; // anything that recovered may be reported again
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);

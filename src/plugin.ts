@@ -1,7 +1,6 @@
 import type { Hooks, Plugin, PluginInput } from "@opencode-ai/plugin";
 import {
   DEFAULT_BASE_URL,
-  DISCOVERY_CACHE_TTL,
   DISCOVERY_TIMEOUT,
   PLUGIN_NAME,
   PROVIDER_DISPLAY_NAME,
@@ -18,6 +17,7 @@ import { ensureAPIPath, normalizeBaseURL } from "./utils.js";
  */
 export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
   const log = async (level: "info" | "warn" | "error" | "debug", message: string) => {
+    if (level !== "warn" && level !== "error") return; // problems only
     try {
       await client.app.log({
         body: {
@@ -67,7 +67,6 @@ export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
 
           // Per-provider cache configuration
           const cacheEnabled = (options?.cache as boolean) ?? true;
-          const cacheTTL = (options?.cacheTTL as number) ?? DISCOVERY_CACHE_TTL;
           const discoveryTimeout = (options?.discoveryTimeout as number) ?? DISCOVERY_TIMEOUT;
 
           // Per-provider curation (excludeModels / modelOverrides)
@@ -76,7 +75,7 @@ export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
             modelOverrides: options?.modelOverrides,
           };
 
-          const discovered = await discoverModels(normalizedURL, apiKey, cacheEnabled, cacheTTL, discoveryTimeout, key, log, curation);
+          const discovered = await discoverModels(normalizedURL, apiKey, cacheEnabled, discoveryTimeout, key, log, curation);
 
           const entry = provider[key] as Record<string, unknown>;
           entry.npm ??= "@ai-sdk/openai-compatible";

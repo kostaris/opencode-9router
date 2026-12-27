@@ -249,12 +249,11 @@ try {
   await cleanup?.();
 }
 
-const { readDiscoveryCache, readStaleDiscoveryCache } = await import("./dist/cache.js");
+const { readStaleDiscoveryCache } = await import("./dist/cache.js");
 const cacheURL = "https://offline-router.test/v1";
 const cacheDir = join(process.env.XDG_CACHE_HOME, "opencode-9router");
 const cacheFile = join(cacheDir, `discovery-9router-${Buffer.from(cacheURL).toString("base64url")}.json`);
 const legacyModels = { "vendor/model-a": { name: "Previously discovered model" } };
 await mkdir(cacheDir, { recursive: true });
 await writeFile(cacheFile, JSON.stringify({ v: 3, models: legacyModels }));
-assert.equal(readDiscoveryCache(cacheURL, 60_000, "9router"), null);
 assert.deepEqual(readStaleDiscoveryCache(cacheURL, "9router"), legacyModels);

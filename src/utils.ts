@@ -1,5 +1,6 @@
 import type { TokenLimitValue } from "./types.js";
-import { DEFAULT_API_PATH, KNOWN_PROVIDER_PREFIXES } from "./constants.js";
+import { DEFAULT_API_PATH } from "./constants.js";
+import { PROVIDER_NAMES } from "./provider-names.js";
 
 // ── Utility Functions ──────────────────────────────────────
 
@@ -8,12 +9,11 @@ import { DEFAULT_API_PATH, KNOWN_PROVIDER_PREFIXES } from "./constants.js";
  * human-readable name (e.g. "cc/the model" → "the model ([CC])").
  */
 export function formatModelName(modelId: string): string {
-  for (const [prefix, provider] of Object.entries(KNOWN_PROVIDER_PREFIXES)) {
-    if (modelId.startsWith(prefix)) {
-      return `${modelId.slice(prefix.length)} (${provider})`;
-    }
-  }
-  return modelId;
+  const slash = modelId.indexOf("/");
+  const prefix = modelId.slice(0, slash);
+  return slash > 0 && Object.hasOwn(PROVIDER_NAMES, prefix)
+    ? `${modelId.slice(slash + 1)} (${PROVIDER_NAMES[prefix]})`
+    : modelId;
 }
 
 /**

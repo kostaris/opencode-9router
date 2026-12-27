@@ -40,7 +40,7 @@ down = false;
 
 // Bad override types are dropped instead of breaking discovery.
 const quiet = async () => {};
-const bad = await discoverModels("http://bad.test", undefined, false, 0, 1000, "9router", quiet, {
+const bad = await discoverModels("http://bad.test", undefined, false, 1000, "9router", quiet, {
   modelOverrides: { "vendor/m": { modalities: { input: 5 }, limit: { context: "32k" }, reasoning: false } },
 });
 assert.equal(bad["vendor/m"].modalities, undefined);
@@ -49,7 +49,7 @@ assert.deepEqual(bad["vendor/m"].thinkingLevels, []);
 
 // An invalid key is never logged.
 const logs = [];
-await discoverModels("http://bad.test", "sk-secret\nx", false, 0, 1000, "9router", async (_l, m) => logs.push(m));
+await discoverModels("http://bad.test", "sk-secret\nx", false, 1000, "9router", async (_l, m) => logs.push(m));
 assert.ok(logs.some((line) => line.includes("***")));
 assert.ok(!logs.join().includes("sk-secret"));
 
@@ -177,10 +177,23 @@ for (const [options, userKey] of [
   await cleanup();
   assert.ok(reloads >= 2 && reloads < 5, `reloads: ${reloads}`);
 }
-const proto = await discoverModels("http://bad.test", undefined, false, 0, 1000, "9router", quiet, {
+const proto = await discoverModels("http://bad.test", undefined, false, 1000, "9router", quiet, {
   modelOverrides: { "vendor/m": { modalities: { output: ["Text"] } } },
 });
 assert.equal(proto["vendor/m"].modalities, undefined);
+
+// Live data beats a fresh cache; names come from the prefix; success is silent.
+const chatter = [];
+const live = (context) => {
+  globalThis.fetch = async (url) => Response.json(String(url).endsWith("/v1/models")
+    ? { data: [{ id: "cx/m", capabilities: {}, context_length: context, max_completion_tokens: 1 }] } : {});
+  return discoverModels("http://live.test", undefined, true, 1000, "9router", async (level) => chatter.push(level));
+};
+await live(1);
+const second = await live(2);
+assert.equal(second["cx/m"].limit.context, 2);
+assert.equal(second["cx/m"].name, "m (OpenAI Codex)");
+assert.ok(!chatter.includes("warn"));
 
 console.log("Regression checks passed");
 process.exit(0); // clears the plugin's one-off retry timers

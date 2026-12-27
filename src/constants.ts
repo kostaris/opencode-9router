@@ -9,9 +9,6 @@ export const MODELS_DEV_URL = "https://models.dev/api.json";
 /** Cache TTL for the models.dev catalog (1 hour). */
 export const MODELS_DEV_CACHE_TTL = 60 * 60 * 1000;
 
-/** Default cache TTL for model discovery results (3 hours). */
-export const DISCOVERY_CACHE_TTL = 3 * 60 * 60 * 1000;
-
 /** Timeout for model list discovery request (30 seconds). */
 export const DISCOVERY_TIMEOUT = 30000;
 
