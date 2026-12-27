@@ -58,6 +58,7 @@ test("keeps route capabilities when per-model info is missing and model names co
   const render = toModelInfo("9router", "lan/render", models["lan/render"]);
   assert.deepEqual(render.capabilities.input, []);
   assert.deepEqual(render.capabilities.output, ["image"]);
+  assert.deepEqual(render.variants, []);
   assert.deepEqual(render.limit, { context: 25000, output: 32000 });
 
   const legacyPlugin = await NineRouterPlugin({ client: { app: { log: quiet } } });

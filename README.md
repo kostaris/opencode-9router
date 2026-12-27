@@ -1,4 +1,4 @@
-# @vheins/opencode-9router
+# @kostaris/opencode-9router
 
 OpenCode plugin provider for [9Router](https://github.com/decolua/9router) — FREE AI Router & Token Saver. 40+ providers, 100+ models.
 
@@ -13,7 +13,7 @@ Registers 9Router as a custom provider in OpenCode with auto-discovery of models
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@vheins/opencode-9router@latest"]
+  "plugin": ["@kostaris/opencode-9router@latest"]
 }
 ```
 
@@ -26,7 +26,7 @@ Registers 9Router as a custom provider in OpenCode with auto-discovery of models
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@vheins/opencode-9router@latest"]
+  "plugins": ["@kostaris/opencode-9router@latest"]
 }
 ```
 
@@ -37,7 +37,7 @@ Or with plugin options (object form):
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "@vheins/opencode-9router@latest",
+      "package": "@kostaris/opencode-9router@latest",
       "options": {
         "baseURL": "http://localhost:20128",
         "apiKey": "{env:ROUTER_API_KEY}",
@@ -60,8 +60,8 @@ The plugin will auto-discover models from `http://localhost:20128` (default).
 - **Configurable timeout** — Adjustable discovery timeout (default 30s) for slow backends
 - **Dynamic model list** — All models from 9Router are available, including custom combos
 - **Route metadata** — Discovery uses modality flags, tool support, and token limits from `/v1/models`. Legacy lookups fill missing fields.
-- **Advertised thinking levels (V2)** — When a model row in `/v1/models` includes a `thinking_levels` array, the picker uses those levels. An empty array yields an empty picker. Responses without the field retain the existing variant behavior.
-- **Combo multimodal defaults** — Combo models (`owned_by: "combo"`) that expose no capability info are forced to accept text/image/audio input with tool calling, reasoning, 256K context and 128K output. They get the existing `low`/`medium`/`high`/`xhigh`/`max`/`minimal`/`thinking` variants unless OpenCode V2 has an advertised levels array.
+- **Thinking levels (V2 only)** — Uses the `thinking_levels` array from `/v1/models` (an empty array means none). Without it, models and combos get `low`/`medium`/`high`/`xhigh`/`max`, unless the router reports `reasoning: false` or the model has no text output
+- **Combo multimodal defaults** — Combo models (`owned_by: "combo"`) that expose no capability info are forced to accept text/image/audio input with tool calling, reasoning, 256K context and 128K output
 - **OpenAI-compatible** — Uses `@ai-sdk/openai-compatible` (V1) / `@opencode/ai/providers/openai-compatible` (V2)
 - **Type-safe** — Uses the `config` hook (V1) / provider transforms (V2) for provider registration that conforms to the OpenCode config schema
 
@@ -74,7 +74,7 @@ OpenCode V2 replaces the V1 `plugin` config key with `plugins` and the single-fu
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@vheins/opencode-9router@latest"]
+  "plugins": ["@kostaris/opencode-9router@latest"]
 }
 ```
 
@@ -95,7 +95,7 @@ Plugin options use the object form (`{ "package": ..., "options": { ... } }`) an
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "@vheins/opencode-9router@latest",
+      "package": "@kostaris/opencode-9router@latest",
       "options": {
         "baseURL": "http://localhost:20128",
         "apiKey": "{env:ROUTER_API_KEY}",
@@ -115,7 +115,7 @@ In V2, providers are declared under the `providers` key. Each 9router-family pro
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@vheins/opencode-9router@latest"],
+  "plugins": ["@kostaris/opencode-9router@latest"],
   "providers": {
     "9router": {
       "name": "9Router",
@@ -161,7 +161,7 @@ V2 reads `id`/`setup`; V1 (1.18.29+) reads `server`. The named `NineRouterPlugin
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@vheins/opencode-9router@latest"]
+  "plugin": ["@kostaris/opencode-9router@latest"]
 }
 ```
 
@@ -174,7 +174,7 @@ Add one or more 9Router-family providers with custom options:
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@vheins/opencode-9router@latest"],
+  "plugin": ["@kostaris/opencode-9router@latest"],
   "provider": {
     "9router": {
       "npm": "@ai-sdk/openai-compatible",
@@ -316,7 +316,7 @@ opencode
 ## How It Works
 
 ```
-opencode.json "plugin": ["@vheins/opencode-9router@latest"]
+opencode.json "plugin": ["@kostaris/opencode-9router@latest"]
   ↓
 Plugin loads at startup detects 9Router-family providers in config
   ↓
@@ -338,6 +338,13 @@ Provider appears in /models
 Cache files are stored at `~/.cache/opencode-9router/discovery-{base64url}.json`, one per unique `baseURL`. The cache directory also stores the models.dev capability catalog (`models-dev.json`).
 
 ## Changelog
+
+### v0.1.0 — First release of this fork of [vheins/opencode-9router](https://github.com/vheins/opencode-9router) 0.9.1
+- Keep the capabilities, modalities and token limits reported by `/v1/models` (upstream PR #16, itsAnchorpoint)
+- Use router-advertised thinking levels, with defaults when absent (upstream PR #15, itsAnchorpoint)
+- Stop overwriting user-configured models (from upstream PR #14, Perseverance42)
+
+Entries below are from the upstream project.
 
 ### v0.9.1 — V2 model registration for configured providers
 - Fix V2 plugin setup ordering: external plugins run before OpenCode's internal config-provider plugin, so config-defined `9router*` providers are not visible during setup
@@ -386,7 +393,7 @@ Cache files are stored at `~/.cache/opencode-9router/discovery-{base64url}.json`
 ## Development
 
 ```bash
-git clone https://github.com/vheins/opencode-9router
+git clone https://github.com/kostaris/opencode-9router
 cd opencode-9router
 npm install
 npm run build
@@ -395,7 +402,7 @@ npm run build
 ### Test
 
 ```bash
-node test-minimal.mjs
+npm test
 opencode models 9router --print-logs
 ```
 
@@ -437,16 +444,8 @@ opencode-9router/
   package.json        # npm package config
   tsconfig.json       # TypeScript config
   README.md           # This file
-  README.id.md        # Bahasa Indonesia version
   LICENSE             # MIT
 ```
-
-## Related Projects
-
-- [local-memory-mcp](https://github.com/vheins/local-memory-mcp) — A lightweight MCP server that gives AI agents persistent memory with semantic search, backed by SQLite. Local-first, with domain-based context isolation and no external database. Available on [npm](https://www.npmjs.com/package/@vheins/local-memory-mcp).
-
-- [RustaSea framework](https://github.com/rustasea/framework) — An expressive, Laravel-inspired web framework for Rust, with Rust-native safety, performance, and concurrency.
-- [RustaSea skeleton](https://github.com/rustasea/rustasea) — The RustaSea application skeleton (Blade variant), scaffolded with `cargo rustasea new`.
 
 ## Links
 

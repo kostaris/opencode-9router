@@ -1,8 +1,8 @@
 {
-  "name": "@vheins/opencode-9router",
-  "version": "0.9.1",
+  "name": "@kostaris/opencode-9router",
+  "version": "0.1.0",
   "description": "OpenCode plugin provider for 9Router — FREE AI Router & Token Saver. 40+ providers, 100+ models.",
-  "author": "vheins",
+  "author": "Alexandros Kostaris",
   "keywords": [
     "opencode",
     "9router",
@@ -15,7 +15,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vheins/opencode-9router.git"
+    "url": "git+https://github.com/kostaris/opencode-9router.git"
   },
   "license": "MIT",
   "type": "module",
@@ -35,7 +35,6 @@
     "dist",
     "server.js",
     "README.md",
-    "README.id.md",
     "LICENSE"
   ],
   "scripts": {
@@ -45,15 +44,18 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@opencode/plugin": "^2.0.12"
+    "@opencode/plugin": "^2.6.7"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "^1.0.182",
-    "@opencode-ai/sdk": "^1.0.182",
+    "@opencode-ai/plugin": "^1.19.6",
+    "@opencode-ai/sdk": "^1.19.6",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.3"
   },
   "overrides": {
     "toml": "^4.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

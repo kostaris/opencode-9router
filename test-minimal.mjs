@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { NineRouterPlugin } from "./dist/plugin.js";
+
+// Offline and isolated: never touch a real router or the user's cache.
+process.env.XDG_CACHE_HOME = mkdtempSync(`${tmpdir()}/opencode-9router-min-`);
+globalThis.fetch = async (url) =>
+  Response.json(String(url).endsWith("/v1/models") ? { data: [{ id: "vendor/model" }] } : {});
 
 const mockClient = { app: { log: async () => {} } };
 const mockInput = { client: mockClient };
