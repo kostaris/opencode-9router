@@ -241,6 +241,7 @@ try {
   );
   assert.ok(models.get("legacy-combo").variants.some(({ id }) => id === "high"));
   assert.deepEqual(models.get("explicit-combo").variants, []);
+  assert.equal(modelTransforms.length, 0, "discovery must not overwrite user model overrides");
   console.log("V2 late config-provider lifecycle checks passed");
 } finally {
   globalThis.fetch = originalFetch;
