@@ -85,25 +85,14 @@ export const COMBO_CONTEXT_WINDOW = 262144;
 /** Default max output tokens forced onto unenriched combo models (128K). */
 export const COMBO_MAX_OUTPUT = 131072;
 
-/**
- * Thinking-level variants exposed for forced combos. Every level is forwarded
- * verbatim as `reasoningEffort` so OpenCode users can pick any of them.
- */
-export const COMBO_REASONING_EFFORTS = [
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-  "minimal",
-  "thinking",
-] as const;
+/** Thinking levels used when 9Router advertises none. */
+export const DEFAULT_THINKING_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 /**
  * Discovery cache format version. Bumped whenever the stored model config
  * shape changes so stale entries are refetched instead of served as-is.
  */
-export const DISCOVERY_CACHE_VERSION = 6;
+export const DISCOVERY_CACHE_VERSION = 7;
 
 /** Known provider prefixes in 9Router model IDs for human-readable naming. */
 export const KNOWN_PROVIDER_PREFIXES: Record<string, string> = {

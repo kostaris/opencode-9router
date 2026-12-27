@@ -32,6 +32,7 @@ export type ModelConfig = {
   interleaved?: true | { field: "reasoning" | "reasoning_content" | "reasoning_details" };
   limit?: ModelLimits;
   variants?: Record<string, Record<string, unknown>>;
+  thinkingLevels?: string[];
   search?: boolean;
   context_length?: number;
   max_completion_tokens?: number;
@@ -45,6 +46,7 @@ export type ModelConfig = {
 export interface RouterModelInfo {
   id: string;
   owned_by?: string;
+  thinking_levels?: unknown;
   capabilities?: {
     vision?: boolean;
     audioInput?: boolean;

@@ -77,7 +77,7 @@ export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
           entry.name ??= key;
           entry.api = apiURL;
           entry.options = { ...(entry.options as Record<string, unknown>), baseURL: apiURL };
-          entry.models = Object.fromEntries(Object.entries(discovered ?? {}).map(([id, model]) => {
+          entry.models = Object.fromEntries(Object.entries(discovered ?? {}).map(([id, { thinkingLevels: _levels, ...model }]) => {
             // V1 accepts limits only as a complete pair. V2 can fill either missing bound.
             const { limit, ...withoutLimit } = model;
             return [id, limit?.context !== undefined && limit.output !== undefined ? model : withoutLimit];

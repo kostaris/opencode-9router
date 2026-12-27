@@ -50,7 +50,7 @@ assert.equal(forced.max_completion_tokens, 131072, "max_completion_tokens extra 
 console.log("PASS");
 
 console.log("\n=== Test 4: forceComboConfig thinking variants ===");
-const efforts = ["low", "medium", "high", "xhigh", "max", "minimal", "thinking"];
+const efforts = ["low", "medium", "high", "xhigh", "max"];
 assert.deepEqual(
   Object.keys(forced.variants),
   efforts,

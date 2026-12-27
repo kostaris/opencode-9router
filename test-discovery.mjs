@@ -48,7 +48,7 @@ test("keeps route capabilities when per-model info is missing and model names co
   assert.deepEqual(enabledModel.capabilities.input, ["text", "image", "pdf"]);
   assert.deepEqual(enabledModel.limit, { context: 262144, output: 64000 });
   assert.equal(models[enabled].reasoning, true);
-  assert.deepEqual(enabledModel.variants, []);
+  assert.deepEqual(enabledModel.variants.map((v) => v.id), ["low", "medium", "high", "xhigh", "max"]);
   const disabledModel = toModelInfo("9router", disabled, models[disabled]);
   assert.deepEqual(disabledModel.capabilities.input, ["text"]);
   assert.equal(disabledModel.capabilities.tools, false);

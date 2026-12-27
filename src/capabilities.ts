@@ -3,7 +3,7 @@ import {
   COMBO_CONTEXT_WINDOW,
   COMBO_MAX_OUTPUT,
   COMBO_OWNER,
-  COMBO_REASONING_EFFORTS,
+  DEFAULT_THINKING_LEVELS,
   KNOWN_PROVIDER_PREFIXES,
   MAX_CONCURRENT_INFO,
   MODEL_INFO_TIMEOUT,
@@ -39,7 +39,7 @@ export function forceComboConfig(): Partial<ModelConfig> {
     modalities: { input: ["text", "image", "audio"], output: ["text"] },
     limit: { context: COMBO_CONTEXT_WINDOW, output: COMBO_MAX_OUTPUT },
     variants: Object.fromEntries(
-      COMBO_REASONING_EFFORTS.map((effort) => [effort, { reasoningEffort: effort }]),
+      DEFAULT_THINKING_LEVELS.map((effort) => [effort, { reasoningEffort: effort }]),
     ),
     search: false,
     context_length: COMBO_CONTEXT_WINDOW,

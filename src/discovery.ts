@@ -1,6 +1,7 @@
 import type { ModelConfig, RouterModelInfo } from "./types.js";
 import { readDiscoveryCache, readStaleDiscoveryCache, writeDiscoveryCache } from "./cache.js";
 import { forceComboConfig, isComboModel, mapRouterCapabilities, resolveCapabilitiesBatch } from "./capabilities.js";
+import { DEFAULT_THINKING_LEVELS } from "./constants.js";
 import { ensureAPIPath, formatModelName } from "./utils.js";
 
 // ── Model Discovery ─────────────────────────────────────────
@@ -62,7 +63,13 @@ export async function discoverModels(
     const modelIds: string[] = [];
     const comboIds = new Set<string>();
     for (const model of data.data) {
-      models[model.id] = { name: formatModelName(model.id) };
+      const config: ModelConfig = { name: formatModelName(model.id) };
+      if (Array.isArray(model.thinking_levels)) {
+        config.thinkingLevels = [...new Set(model.thinking_levels.filter(
+          (level): level is string => typeof level === "string" && /^[a-z][a-z0-9_-]*$/.test(level),
+        ))];
+      }
+      models[model.id] = config;
       modelIds.push(model.id);
       if (isComboModel(model.id, model.owned_by)) {
         comboIds.add(model.id);
@@ -79,6 +86,12 @@ export async function discoverModels(
       Object.assign(config, mapRouterCapabilities(model, fallback));
       config.tool_call ??= true;
       if (model.capabilities?.reasoning === false) delete config.variants;
+      // Router-advertised levels win (an empty list means none). Otherwise
+      // default, unless the router says no reasoning or the model emits no text.
+      config.thinkingLevels ??=
+        model.capabilities?.reasoning === false || config.modalities?.output.includes("text") === false
+          ? []
+          : [...DEFAULT_THINKING_LEVELS];
     }
 
     // ── Cache write on success ──
