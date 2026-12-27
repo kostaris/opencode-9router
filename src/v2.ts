@@ -335,10 +335,11 @@ export const nineRouterV2: Plugin.Plugin = {
 
       // Ignore echoed keys, publish without them and look again: a key that is
       // still listed afterwards is the user's own.
+      let echoed = false;
       existing = existing.map((record) => {
         const published = source.providers.find((provider) => provider.key === record.id);
         if (!isEchoedKey(record.settings, published?.info.settings)) return record;
-        refreshPending = true;
+        echoed = true;
         return { ...record, settings: { ...record.settings, apiKey: undefined } };
       });
 
@@ -362,6 +363,8 @@ export const nineRouterV2: Plugin.Plugin = {
           throw error;
         }
       }
+      // Only after a successful publish, or a failing reload would loop.
+      if (echoed) refreshPending = true;
     };
 
     /** Coalesce refresh requests so only one discovery runs at a time. */

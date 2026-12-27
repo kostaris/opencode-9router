@@ -146,6 +146,37 @@ for (const [options, userKey] of [
   const own = calls.filter(([url]) => url.includes("b.test"));
   assert.ok(own.every(([, auth]) => auth === "Bearer ENTRY"));
 }
+// An echoed key plus a reload that keeps failing must not spin.
+{
+  let publish, emit, broken = false, reloads = 0;
+  const records = [];
+  const cleanup = await nineRouterV2.setup({
+    options: { cache: false, apiKey: "GLOBAL" },
+    provider: {
+      list: async () => records,
+      transform: async (fn) => { publish = fn; },
+      reload: async () => {
+        reloads++;
+        if (broken) throw new Error("reload failed");
+        publish({ get: () => undefined, add: ({ info }) => {
+          records[0] = { id: info.id, settings: { ...info.settings, baseURL: "http://remote.test/v1" } };
+          broken = true;
+        } });
+      },
+    },
+    event: { subscribe: ({ signal }) => ({ async *[Symbol.asyncIterator]() {
+      while (!signal.aborted) {
+        await new Promise((resolve) => { emit = resolve; signal.addEventListener("abort", resolve); });
+        if (!signal.aborted) yield { type: "provider.updated" };
+      }
+    } }) },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  emit();
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  await cleanup();
+  assert.ok(reloads >= 2 && reloads < 5, `reloads: ${reloads}`);
+}
 const proto = await discoverModels("http://bad.test", undefined, false, 0, 1000, "9router", quiet, {
   modelOverrides: { "vendor/m": { modalities: { output: ["Text"] } } },
 });

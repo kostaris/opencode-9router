@@ -328,8 +328,8 @@ for example, should not advertise a frontier context window).
   the entry's `baseURL`. Otherwise a plugin-option key is not paired with a
   different URL; if `providers[]` and config name different URLs for one
   provider, no key is published. Just after startup a request can still carry a
-  plugin-option key to a configured URL, until the next refresh removes it. To
-  avoid this, put the URL and key together in the provider's `settings`.
+  plugin-option key to a configured URL, until the next refresh removes it (at
+  most 5 minutes while reloads succeed). To avoid this, put the URL and key together in the provider's `settings`.
   V2 ignores curation and cache options placed in `providers.<id>.settings`.
 - **Precedence:** models you define in `opencode.json` win over discovery and are
   kept even if excluded or not discovered. In overrides, only `name`, `limit`,
