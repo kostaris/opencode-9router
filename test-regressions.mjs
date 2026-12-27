@@ -102,5 +102,47 @@ await run(
   async () => assert.deepEqual(calls[0], ["http://remote.test/v1/models", undefined]),
 );
 
+// A host that overlays config settings on the published ones must not end up
+// pairing a plugin-option key with the configured URL.
+for (const options of [
+  { apiKey: "GLOBAL" },
+  { apiKey: "GLOBAL", providers: [{ key: "9router" }] },
+  { providers: [{ key: "9router", baseURL: "http://b.test", apiKey: "ENTRY" }] },
+]) {
+  const config = { baseURL: "http://remote.test/v1" };
+  const records = [];
+  let publish, emit, settings;
+  calls.length = 0;
+  const cleanup = await nineRouterV2.setup({
+    options: { cache: false, ...options },
+    provider: {
+      list: async () => records,
+      transform: async (fn) => { publish = fn; },
+      reload: async () => publish({ get: () => undefined, add: ({ info }) => {
+        settings = { ...info.settings, ...config };
+        records[0] = { id: info.id, settings };
+      } }),
+    },
+    event: { subscribe: ({ signal }) => ({ async *[Symbol.asyncIterator]() {
+      while (!signal.aborted) {
+        await new Promise((resolve) => { emit = resolve; signal.addEventListener("abort", resolve); });
+        if (!signal.aborted) yield { type: "provider.updated" };
+      }
+    } }) },
+  });
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    emit();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await cleanup();
+  assert.equal(settings.apiKey, undefined, JSON.stringify(options));
+  assert.ok(calls.every(([url, auth]) => !url.includes("remote.test") || !auth));
+}
+const proto = await discoverModels("http://bad.test", undefined, false, 0, 1000, "9router", quiet, {
+  modelOverrides: { "vendor/m": { modalities: { output: ["Text"] } } },
+});
+assert.equal(proto["vendor/m"].modalities, undefined);
+
 console.log("Regression checks passed");
 process.exit(0); // clears the plugin's one-off retry timers

@@ -71,7 +71,10 @@ function sanitizeOverride(raw: Record<string, unknown>): ModelConfig {
   const modalities: Record<string, string[]> = {};
   for (const field of ["input", "output"]) {
     const values = (raw.modalities as Record<string, unknown> | undefined)?.[field];
-    if (Array.isArray(values)) modalities[field] = values.filter((v) => MODALITIES.includes(v));
+    if (!Array.isArray(values)) continue;
+    const known = values.filter((v) => MODALITIES.includes(v));
+    // A list with only unknown names is invalid, not a request for "none".
+    if (known.length || !values.length) modalities[field] = known;
   }
   if (Object.keys(modalities).length) out.modalities = modalities;
   // An explicit [] removes all levels; a non-array is ignored.

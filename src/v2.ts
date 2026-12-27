@@ -123,6 +123,35 @@ function resolveEndpoint(
   return { baseURL, apiKey: asString(keyLayer?.apiKey) };
 }
 
+/** Whether two layers name different endpoints. An absent URL never conflicts. */
+function differentURL(a: unknown, b: unknown): boolean {
+  const [x, y] = [a, b].map((url) => {
+    const text = asString(url);
+    return text && ensureAPIPath(normalizeBaseURL(text));
+  });
+  return !!x && !!y && x !== y;
+}
+
+/**
+ * The host merges published settings with the user's, so a listed provider can
+ * carry a plugin-option key next to another URL. Drop such a key.
+ */
+function withoutEchoedKey(
+  settings: Record<string, unknown> | undefined,
+  options: PluginOptions,
+): Record<string, unknown> | undefined {
+  const bound: unknown[] = [
+    { apiKey: options.apiKey, baseURL: asString(options.baseURL) ?? DEFAULT_BASE_URL },
+    ...(Array.isArray(options.providers) ? options.providers : []),
+  ];
+  const owners = bound.filter(isRecord).filter(
+    (layer) => asString(layer.apiKey) && layer.apiKey === settings?.apiKey && asString(layer.baseURL),
+  );
+  return owners.length && owners.every((layer) => differentURL(layer.baseURL, settings?.baseURL))
+    ? { ...settings, apiKey: undefined }
+    : settings;
+}
+
 /**
  * Resolve the set of 9router-family providers to manage. Explicit plugin
  * options win, existing provider records (whose id starts with `9router`) are
@@ -151,12 +180,17 @@ function resolveTargets(
     if (!raw || typeof raw !== "object") continue;
     const entry = raw as Record<string, unknown>;
     const key = asString(entry.key) ?? asString(entry.id) ?? PLUGIN_NAME;
+    const settings = withoutEchoedKey(existing.find((info) => info.id === key)?.settings, options);
+    const endpoint = resolveEndpoint(entry, settings, optEndpoint);
+    // The user's config names another URL for this provider and the host may
+    // use it for requests, so publish no key with it.
+    if (differentURL(entry.baseURL, settings?.baseURL)) endpoint.apiKey = undefined;
     targets.set(key, {
       key,
       name:
         asString(entry.name) ??
         (key === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : key),
-      ...resolveEndpoint(entry, existing.find((info) => info.id === key)?.settings, optEndpoint),
+      ...endpoint,
       cacheEnabled: asBoolean(entry.cache) ?? optCache,
       cacheTTL: asNumber(entry.cacheTTL) ?? optCacheTTL,
       discoveryTimeout: asNumber(entry.discoveryTimeout) ?? optTimeout,
@@ -173,7 +207,7 @@ function resolveTargets(
       key: id,
       name:
         asString(info.name) ?? (id === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : id),
-      ...resolveEndpoint(info.settings, optEndpoint),
+      ...resolveEndpoint(withoutEchoedKey(info.settings, options), optEndpoint),
       cacheEnabled: optCache,
       cacheTTL: optCacheTTL,
       discoveryTimeout: optTimeout,

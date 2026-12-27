@@ -88,6 +88,7 @@ export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
           const models: Record<string, Record<string, unknown>> = { ...(entry.models as Record<string, Record<string, unknown>>) };
           // V1 gets no thinking levels, so both level fields are dropped.
           for (const [id, { thinkingLevels: _levels, variants: _variants, limit, ...model }] of Object.entries(discovered ?? {})) {
+            if (id === "__proto__") continue; // would set the prototype, not a key
             const configured = Object.hasOwn(models, id) ? models[id] : undefined;
             // V1 accepts limits only as a complete pair. V2 can fill either missing bound.
             const complete = limit?.context !== undefined && limit.output !== undefined;

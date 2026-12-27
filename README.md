@@ -323,7 +323,10 @@ for example, should not advertise a frontier context window).
   `excludeModels` replaces the global list and `modelOverrides` merge per ID.
   A `providers[]` entry is matched to a provider by its `key`; an omitted
   `baseURL`/`apiKey` comes from that provider's `settings`, then the plugin
-  options. A key is never sent to a different URL than the one it was set with.
+  options. A key from plugin options is never paired with a different URL; if
+  `providers[]` and config name different URLs for one provider, no key is
+  published. A key in a provider's `settings` belongs to that provider, so it
+  also applies to the `baseURL` of its `providers[]` entry.
   V2 ignores curation and cache options placed in `providers.<id>.settings`.
 - **Precedence:** models you define in `opencode.json` win over discovery and are
   kept even if excluded or not discovered. In overrides, only `name`, `limit`,
