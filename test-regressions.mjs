@@ -208,5 +208,14 @@ assert.deepEqual(byID["ag/g"].variants.map((v) => [v.id, v.body.model]), [["low"
 assert.deepEqual(byID["ag/solo-high"].variants, []);
 assert.equal(byID["cx/solo-high"].variants.length, 1);
 
+// The base model stays the default when no level is picked.
+const [based, ...rest] = toModelInfos("9router", {
+  "ag/h": { name: "h", thinkingLevels: ["max"] },
+  "ag/h-high": { name: "h-high", thinkingLevels: ["max"] },
+});
+assert.equal(rest.length, 0);
+assert.equal(based.modelID, "ag/h");
+assert.deepEqual(based.variants.map((v) => v.body.model), ["ag/h-high"]);
+
 console.log("Regression checks passed");
 process.exit(0); // clears the plugin's one-off retry timers

@@ -1,7 +1,7 @@
 /**
  * Some providers encode the thinking level in the model ID (`x-low`, `x-high`).
  * For OpenCode V2, fold those into one entry `x` whose levels pick the model.
- * ponytail: needs two or more siblings; other suffix words are left alone.
+ * ponytail: needs two siblings, or one plus the base; other suffix words are left alone.
  */
 import { formatModelName } from "./utils.js";
 import type { ModelConfig } from "./types.js";
@@ -21,7 +21,8 @@ export function groupLevelModels(
   const out: Record<string, ModelConfig> = Object.assign(Object.create(null), models);
   for (const [base, siblings] of families) {
     const levels = LEVELS.filter((level) => Object.hasOwn(siblings, level));
-    if (levels.length < 2) {
+    // A base model plus one level is already a choice worth a picker.
+    if (levels.length < 2 && !Object.hasOwn(models, base)) {
       // A lone Antigravity variant has its level fixed by name: no picker.
       const id = siblings[levels[0]];
       if (id.startsWith("ag/") && !out[id].levelsOverridden) out[id] = { ...out[id], thinkingLevels: [] };
