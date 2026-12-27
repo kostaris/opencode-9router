@@ -119,5 +119,5 @@ test("refreshes the last release's caches online and keeps their offline fallbac
   assert.equal((await discover(true))["router/reader"].attachment, true);
   writeFileSync(cacheFile, JSON.stringify({ v: 3, models: old }));
   globalThis.fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
-  assert.deepEqual(await discover(true), old);
+  assert.deepEqual({ ...(await discover(true)) }, old);
 });

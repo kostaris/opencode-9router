@@ -2,6 +2,8 @@ import type { ModelConfig, RouterModelInfo } from "./types.js";
 import { readDiscoveryCache, readStaleDiscoveryCache, writeDiscoveryCache } from "./cache.js";
 import { forceComboConfig, isComboModel, mapRouterCapabilities, resolveCapabilitiesBatch } from "./capabilities.js";
 import { DEFAULT_THINKING_LEVELS } from "./constants.js";
+import type { CurationOptions } from "./curation.js";
+import { applyCuration, normalizeCuration, toThinkingLevels } from "./curation.js";
 import { ensureAPIPath, formatModelName } from "./utils.js";
 
 // ── Model Discovery ─────────────────────────────────────────
@@ -11,7 +13,6 @@ export type DiscoveryLogger = (
   level: "info" | "warn" | "error" | "debug",
   message: string,
 ) => Promise<void>;
-
 /**
  * Discover models from a 9Router-compatible API. Use the catalog and per-model
  * lookup to fill gaps in exact route metadata. Results are
@@ -25,13 +26,30 @@ export async function discoverModels(
   discoveryTimeout: number,
   providerKey: string,
   log: DiscoveryLogger,
+  curation?: unknown,
 ): Promise<Record<string, ModelConfig> | null> {
+  // Curation is applied to every return path below, while the cache stores the
+  // raw inventory: changing excludeModels/modelOverrides must take effect on
+  // the next load instead of waiting for cache expiry.
+  const curate = (models: Record<string, ModelConfig>): Record<string, ModelConfig> => {
+    const options: CurationOptions = normalizeCuration(curation);
+    const curated = applyCuration(models, options);
+    const dropped = Object.keys(models).length - Object.keys(curated).length;
+    if (dropped > 0) {
+      log("info", `[discovery] Excluded ${dropped} model(s) per excludeModels for ${baseURL}`);
+    }
+    for (const id of Object.keys(options.modelOverrides ?? {})) {
+      if (curated[id]) log("info", `[discovery] Applied modelOverrides for ${id}`);
+    }
+    return curated;
+  };
+
   // ── Cache hit: return fresh cached models ──
   if (cacheEnabled) {
     const cached = readDiscoveryCache(baseURL, cacheTTL, providerKey);
     if (cached) {
       log("info", `[discovery] Cache HIT for ${baseURL} (${Object.keys(cached).length} models)`);
-      return cached;
+      return curate(cached);
     }
   }
   log("info", `[discovery] Cache MISS for ${baseURL}, fetching with ${discoveryTimeout}ms timeout`);
@@ -65,9 +83,7 @@ export async function discoverModels(
     for (const model of data.data) {
       const config: ModelConfig = { name: formatModelName(model.id) };
       if (Array.isArray(model.thinking_levels)) {
-        config.thinkingLevels = [...new Set(model.thinking_levels.filter(
-          (level): level is string => typeof level === "string" && /^[a-z][a-z0-9_-]*$/.test(level),
-        ))];
+        config.thinkingLevels = toThinkingLevels(model.thinking_levels);
       }
       models[model.id] = config;
       modelIds.push(model.id);
@@ -100,7 +116,7 @@ export async function discoverModels(
       log("info", `[discovery] Cached ${Object.keys(models).length} models for ${baseURL}`);
     }
 
-    return models;
+    return curate(models);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     await log("warn", `[discovery] Fetch threw for ${apiURL}/models: ${msg}`);
@@ -110,7 +126,7 @@ export async function discoverModels(
       const stale = readStaleDiscoveryCache(baseURL, providerKey);
       if (stale) {
         log("info", `[discovery] Stale cache fallback for ${baseURL} (${Object.keys(stale).length} models)`);
-        return stale;
+        return curate(stale);
       }
       log("info", `[discovery] No stale cache for ${baseURL}, returning null`);
     }

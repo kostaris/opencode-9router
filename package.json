@@ -1,6 +1,6 @@
 {
   "name": "@kostaris/opencode-9router",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "OpenCode plugin provider for 9Router — FREE AI Router & Token Saver. 40+ providers, 100+ models.",
   "author": "Alexandros Kostaris",
   "keywords": [
@@ -40,7 +40,7 @@
   "scripts": {
     "build": "tsc",
     "pretest": "npm run build",
-    "test": "node test-minimal.mjs && node test-limit.mjs && node test-combo.mjs && node test-v2.mjs && node --test test-discovery.mjs",
+    "test": "node test-minimal.mjs && node test-limit.mjs && node test-combo.mjs && node test-curation.mjs && node test-v2.mjs && node --test test-discovery.mjs",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
