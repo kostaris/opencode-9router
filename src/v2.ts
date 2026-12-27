@@ -37,6 +37,8 @@ interface ProviderTarget {
   name: string;
   baseURL: string;
   apiKey?: string;
+  /** False keeps the key out of the published provider settings. */
+  publishKey?: boolean;
   cacheEnabled: boolean;
   cacheTTL: number;
   discoveryTimeout: number;
@@ -134,22 +136,17 @@ function differentURL(a: unknown, b: unknown): boolean {
 
 /**
  * The host merges published settings with the user's, so a listed provider can
- * carry a plugin-option key next to another URL. Drop such a key.
+ * carry the key we published next to the user's URL: an echo, not their key.
  */
-function withoutEchoedKey(
+function isEchoedKey(
   settings: Record<string, unknown> | undefined,
-  options: PluginOptions,
-): Record<string, unknown> | undefined {
-  const bound: unknown[] = [
-    { apiKey: options.apiKey, baseURL: asString(options.baseURL) ?? DEFAULT_BASE_URL },
-    ...(Array.isArray(options.providers) ? options.providers : []),
-  ];
-  const owners = bound.filter(isRecord).filter(
-    (layer) => asString(layer.apiKey) && layer.apiKey === settings?.apiKey && asString(layer.baseURL),
+  published: Record<string, unknown> | undefined,
+): boolean {
+  return (
+    !!asString(published?.apiKey) &&
+    settings?.apiKey === published?.apiKey &&
+    differentURL(published?.baseURL, settings?.baseURL)
   );
-  return owners.length && owners.every((layer) => differentURL(layer.baseURL, settings?.baseURL))
-    ? { ...settings, apiKey: undefined }
-    : settings;
 }
 
 /**
@@ -180,12 +177,12 @@ function resolveTargets(
     if (!raw || typeof raw !== "object") continue;
     const entry = raw as Record<string, unknown>;
     const key = asString(entry.key) ?? asString(entry.id) ?? PLUGIN_NAME;
-    const settings = withoutEchoedKey(existing.find((info) => info.id === key)?.settings, options);
+    const settings = existing.find((info) => info.id === key)?.settings;
     const endpoint = resolveEndpoint(entry, settings, optEndpoint);
-    // The user's config names another URL for this provider and the host may
-    // use it for requests, so publish no key with it.
-    if (differentURL(entry.baseURL, settings?.baseURL)) endpoint.apiKey = undefined;
     targets.set(key, {
+      // The user's config names another URL for this provider and the host may
+      // use it for requests, so the key is for discovery only.
+      publishKey: !differentURL(entry.baseURL, settings?.baseURL),
       key,
       name:
         asString(entry.name) ??
@@ -207,7 +204,7 @@ function resolveTargets(
       key: id,
       name:
         asString(info.name) ?? (id === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : id),
-      ...resolveEndpoint(withoutEchoedKey(info.settings, options), optEndpoint),
+      ...resolveEndpoint(info.settings, optEndpoint),
       cacheEnabled: optCache,
       cacheTTL: optCacheTTL,
       discoveryTimeout: optTimeout,
@@ -303,7 +300,12 @@ export const nineRouterV2: Plugin.Plugin = {
               `[${target.key}] Failed to discover models from ${apiURL}. Check if the service is running and accessible.`,
             );
           }
-          const info = buildProviderInfo(target.key, target.name, apiURL, target.apiKey);
+          const info = buildProviderInfo(
+            target.key,
+            target.name,
+            apiURL,
+            target.publishKey === false ? undefined : target.apiKey,
+          );
           // A failed refresh keeps the last inventory from the same endpoint.
           const previous = source.providers.find(
             (provider) => provider.key === target.key && provider.info.settings?.baseURL === apiURL,
@@ -330,6 +332,15 @@ export const nineRouterV2: Plugin.Plugin = {
           "[9router-provider] Unable to list existing providers; using options/defaults",
         );
       }
+
+      // Ignore echoed keys, publish without them and look again: a key that is
+      // still listed afterwards is the user's own.
+      existing = existing.map((record) => {
+        const published = source.providers.find((provider) => provider.key === record.id);
+        if (!isEchoedKey(record.settings, published?.info.settings)) return record;
+        refreshPending = true;
+        return { ...record, settings: { ...record.settings, apiKey: undefined } };
+      });
 
       const resolvedTargets = resolveTargets(existing, ctx.options);
       const nextProviders = await discoverTargets(resolvedTargets);

@@ -103,13 +103,15 @@ await run(
 );
 
 // A host that overlays config settings on the published ones must not end up
-// pairing a plugin-option key with the configured URL.
-for (const options of [
-  { apiKey: "GLOBAL" },
-  { apiKey: "GLOBAL", providers: [{ key: "9router" }] },
-  { providers: [{ key: "9router", baseURL: "http://b.test", apiKey: "ENTRY" }] },
+// pairing a plugin-option key with the configured URL, but the user's own key
+// is kept even when it has the same value.
+for (const [options, userKey] of [
+  [{ apiKey: "GLOBAL" }],
+  [{ apiKey: "GLOBAL", providers: [{ key: "9router" }] }],
+  [{ providers: [{ key: "9router", baseURL: "http://b.test", apiKey: "ENTRY" }] }],
+  [{ apiKey: "SAME" }, "SAME"],
 ]) {
-  const config = { baseURL: "http://remote.test/v1" };
+  const config = { baseURL: "http://remote.test/v1", ...(userKey ? { apiKey: userKey } : {}) };
   const records = [];
   let publish, emit, settings;
   calls.length = 0;
@@ -136,8 +138,13 @@ for (const options of [
   }
   await new Promise((resolve) => setTimeout(resolve, 30));
   await cleanup();
-  assert.equal(settings.apiKey, undefined, JSON.stringify(options));
-  assert.ok(calls.every(([url, auth]) => !url.includes("remote.test") || !auth));
+  assert.equal(settings.apiKey, userKey, JSON.stringify(options));
+  const remote = calls.filter(([url]) => url.includes("remote.test"));
+  if (userKey) assert.equal(remote.at(-1)[1], `Bearer ${userKey}`);
+  else assert.ok(remote.every(([, auth]) => !auth));
+  // A conflicting entry still discovers its own URL with its own key.
+  const own = calls.filter(([url]) => url.includes("b.test"));
+  assert.ok(own.every(([, auth]) => auth === "Bearer ENTRY"));
 }
 const proto = await discoverModels("http://bad.test", undefined, false, 0, 1000, "9router", quiet, {
   modelOverrides: { "vendor/m": { modalities: { output: ["Text"] } } },
