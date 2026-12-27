@@ -1,5 +1,6 @@
 import type { Model } from "@opencode/plugin";
 import { defaultModelInfo } from "./host.js";
+import { groupLevelModels } from "./level-models.js";
 import type { ModelConfig } from "./types.js";
 
 // ── V1 ModelConfig → V2 Model.Info Mapping ──────────────────
@@ -33,7 +34,10 @@ function mapVariants(config: ModelConfig): Model.Info["variants"] {
   if (config.thinkingLevels !== undefined) {
     return config.thinkingLevels.map((level) => ({
       id: level as Model.VariantID,
-      body: { reasoning_effort: level },
+      // A level served by its own model switches the model instead.
+      body: config.levelModels?.[level]
+        ? { model: config.levelModels[level] }
+        : { reasoning_effort: level },
     }));
   }
   if (!config.variants) {
@@ -62,6 +66,7 @@ export function toModelInfo(
   const info: Model.Info = {
     ...base,
     name: config.name,
+    modelID: (config.modelID ?? modelID) as Model.Info["modelID"],
     capabilities: {
       tools: config.tool_call ?? true,
       input: mapInputModalities(config),
@@ -87,7 +92,7 @@ export function toModelInfos(
   providerID: string,
   models: Record<string, ModelConfig>,
 ): Model.Info[] {
-  return Object.entries(models).map(([id, config]) =>
+  return Object.entries(groupLevelModels(models)).map(([id, config]) =>
     toModelInfo(providerID, id, config),
   );
 }

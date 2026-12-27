@@ -195,5 +195,18 @@ assert.equal(second["cx/m"].limit.context, 2);
 assert.equal(second["cx/m"].name, "m (OpenAI Codex)");
 assert.ok(!chatter.includes("warn"));
 
+// "-low"/"-high" siblings become one model whose levels pick the sibling.
+const { toModelInfos } = await import("./dist/v2-map.js");
+const grouped = toModelInfos("9router", Object.fromEntries(
+  ["ag/g-low", "ag/g-high", "ag/solo-high", "cx/solo-high", "combo-low"]
+    .map((id) => [id, { name: id, thinkingLevels: ["max"] }]),
+));
+const byID = Object.fromEntries(grouped.map((m) => [m.id, m]));
+assert.deepEqual(Object.keys(byID).sort(), ["ag/g", "ag/solo-high", "combo-low", "cx/solo-high"]);
+assert.equal(byID["ag/g"].modelID, "ag/g-high");
+assert.deepEqual(byID["ag/g"].variants.map((v) => [v.id, v.body.model]), [["low", "ag/g-low"], ["high", "ag/g-high"]]);
+assert.deepEqual(byID["ag/solo-high"].variants, []);
+assert.equal(byID["cx/solo-high"].variants.length, 1);
+
 console.log("Regression checks passed");
 process.exit(0); // clears the plugin's one-off retry timers

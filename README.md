@@ -57,6 +57,7 @@ The plugin will auto-discover models from `http://localhost:20128` (default).
 - **Always live** — Models are fetched on startup and, on V2, every minute
 - **Offline fallback** — If the backend is unreachable, the last saved model list is used
 - **Quiet** — Only warnings and errors are logged; on V2 a persisting problem is logged once
+- **Level-named models (V2)** — Models such as `ag/x-low` and `ag/x-high` appear as one `ag/x` with a level picker; each level calls the matching model (`medium`, else the highest, when none is picked). `excludeModels` and `modelOverrides` apply to the original IDs. A single `ag/` model with such a suffix gets no picker
 - **Provider names** — Known ID prefixes show as names (e.g. `cx/` as OpenAI Codex)
 - **Configurable timeout** — Adjustable discovery timeout (default 30s) for slow backends
 - **Dynamic model list** — All models from 9Router are available, including custom combos
@@ -413,6 +414,7 @@ Cache files are stored at `~/.cache/opencode-9router/discovery-{providerKey}-{ba
 - V2 refreshes every minute (was 5)
 - Log only warnings and errors
 - Provider display names from 9Router's registry
+- V2 folds `-low`/`-medium`/`-high`/`-xhigh` model families into one model with levels; the old suffixed IDs are no longer listed
 
 ### v0.2.0 — Model curation
 - `excludeModels` and `modelOverrides` (upstream PR #17, donwrightdesigns)

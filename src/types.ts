@@ -33,6 +33,12 @@ export type ModelConfig = {
   limit?: ModelLimits;
   variants?: Record<string, Record<string, unknown>>;
   thinkingLevels?: string[];
+  /** Level name to the model ID that serves it (V2 only). */
+  levelModels?: Record<string, string>;
+  /** Model ID sent to the router when it differs from the entry's own ID. */
+  modelID?: string;
+  /** Set when the user's override supplied `thinkingLevels`. */
+  levelsOverridden?: boolean;
   search?: boolean;
   context_length?: number;
   max_completion_tokens?: number;

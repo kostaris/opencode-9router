@@ -125,6 +125,7 @@ export function mergeOverride(base: ModelConfig, override: Partial<ModelConfig>)
   if (base.limit || override.limit) {
     merged.limit = { ...(base.limit ?? {}), ...((override.limit ?? {}) as ModelLimits) };
   }
+  if (override.thinkingLevels) merged.levelsOverridden = true;
   if (override.modalities) {
     const current = base.modalities ?? { input: ["text" as const], output: ["text" as const] };
     merged.modalities = { ...current, ...override.modalities };
