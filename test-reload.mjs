@@ -5,6 +5,50 @@ import { nineRouterV2 } from "./dist/v2.js";
 
 beforeEach(() => globalThis[Symbol.for("opencode-9router.snapshots")]?.clear());
 
+test("cold start holds prompts only for routers that appear after setup", { timeout: 5000 }, async (t) => {
+  const release = deferred();
+  t.after(() => release.resolve());
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.startsWith("https://late.test")) await release.promise;
+    if (url.startsWith("https://down.test")) return new Response(null, { status: 503 });
+    return inventory("vendor/model");
+  });
+  const hooked = (host) => {
+    let prompt;
+    host.ctx.session = { hook: async (_name, fn) => { prompt = fn; } };
+    return () => prompt();
+  };
+
+  const covered = registry();
+  const coveredPrompt = hooked(covered);
+  const first = await nineRouterV2.setup(covered.ctx);
+  let done = false;
+  const immediate = coveredPrompt().then(() => { done = true; });
+  await setImmediate();
+  assert.equal(done, true, "nothing to wait for");
+  await immediate;
+  await first();
+
+  globalThis[Symbol.for("opencode-9router.snapshots")].clear();
+  const host = registry();
+  host.ctx.options = {};
+  const prompt = hooked(host);
+  const cleanup = await nineRouterV2.setup(host.ctx);
+  t.after(cleanup);
+  host.ctx.provider.list = async () => [
+    { id: "9router-late", settings: { baseURL: "https://late.test" } },
+    { id: "9router-down", settings: { baseURL: "https://down.test" } },
+  ];
+  let released = false;
+  const held = prompt().then(() => { released = true; });
+  await setImmediate();
+  assert.equal(released, false, "held until the late router is discovered");
+  release.resolve();
+  await held;
+  assert.ok(host.view().has("9router-late"), "a down router does not block a healthy new one");
+  assert.ok(!host.view().has("9router-down"));
+});
+
 test("a reload serves the previous inventory without waiting, and keeps it when discovery fails", { timeout: 5000 }, async (t) => {
   let down = false;
   t.mock.method(globalThis, "fetch", async () => (down ? new Response(null, { status: 503 }) : inventory("vendor/model")));

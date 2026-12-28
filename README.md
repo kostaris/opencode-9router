@@ -363,7 +363,7 @@ The plugin reads only 9Router's `/v1/models` and, for legacy routes, `/v1/models
 
 ### Reload and discovery failures
 
-On V2, background refreshes retain published models while preparing a replacement. A failed refresh never substitutes an incomplete list. A first load waits for discovery, then registers the successful targets; one failed router does not block the others.
+On V2, background refreshes retain published models while preparing a replacement. A failed refresh never substitutes an incomplete list. A first load waits for discovery, then registers the successful targets; one failed router does not block the others. Routers configured under `providers` are only visible after plugin setup, so on a cold start submitted prompts are held until those have been discovered or have failed. Synthetic messages, shell messages and compaction are not held.
 
 On `/reload`, the new instance registers the previously published inventory immediately and rediscovers in the background. A failed discovery keeps that inventory. It is held in the server's memory only, per project and plugin options, and is lost when the server restarts. A provider removed from config can stay listed until then.
 
@@ -397,6 +397,12 @@ After a restart there is nothing to reuse. To keep a critical model usable if di
 This works when the model endpoint itself is healthy. It does not keep every discovered model available or eliminate reload wait time.
 
 ## Changelog
+
+### v0.4.0 — Reload without interruption
+- `/reload` serves the previous model list (memory only) while rediscovering; in-flight requests finish
+- Cold start: prompts wait for discovery, including routers configured under `providers`
+- A failed refresh keeps the published models; a mismatched key is withdrawn first
+- Only 9Router metadata is used: the disk cache, models.dev catalog and `cache` option are gone
 
 ### v0.3.0 — Live and quiet
 - Always fetch live; the cache is only the offline fallback. `cacheTTL` is ignored
