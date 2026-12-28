@@ -11,10 +11,7 @@ import { toPositiveInt } from "./utils.js";
 //     discovered config. `limit` merges per-field so a one-field override does
 //     not erase the discovered context/output pair.
 //
-// Curation is applied to EVERY return path of discovery (fresh fetch and cache
-// hit alike), while the cache stores the raw discovered inventory. Changing
-// these options therefore takes effect on the next load - no cache expiry
-// wait, no manual cache clear.
+// Curation applies to every live inventory before it is published.
 
 /** Curation options accepted from plugin/provider options. */
 export interface CurationOptions {
@@ -153,8 +150,7 @@ export function mergeCuration(global: CurationOptions, local: CurationOptions): 
 
 /**
  * Return a new inventory with exclusions removed and overrides applied.
- * The input is never mutated: discovery caches the raw inventory and curates
- * on every read, so the caller may reuse the source record.
+ * The input is never mutated.
  */
 export function applyCuration(
   models: Record<string, ModelConfig>,

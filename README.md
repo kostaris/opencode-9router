@@ -41,7 +41,6 @@ Or with plugin options (object form):
       "options": {
         "baseURL": "http://localhost:20128",
         "apiKey": "{env:ROUTER_API_KEY}",
-        "cache": true,
         "discoveryTimeout": 30000
       }
     }
@@ -101,7 +100,6 @@ Plugin options use the object form (`{ "package": ..., "options": { ... } }`) an
       "options": {
         "baseURL": "http://localhost:20128",
         "apiKey": "{env:ROUTER_API_KEY}",
-        "cache": true,
         "discoveryTimeout": 30000
       }
     }
@@ -181,7 +179,6 @@ Add one or more 9Router-family providers with custom options:
       "options": {
         "baseURL": "https://your-9router-endpoint.example.com/v1",
         "apiKey": "{env:ROUTER_API_KEY}",
-        "cache": true,
         "discoveryTimeout": 60000
       }
     },
@@ -191,7 +188,6 @@ Add one or more 9Router-family providers with custom options:
       "options": {
         "baseURL": "http://127.0.0.1:20128/v1",
         "apiKey": "sk-...",
-        "cache": true,
         "discoveryTimeout": 60000
       }
     }
@@ -214,7 +210,6 @@ Each provider key must start with `9router`. The `npm` must be `@ai-sdk/openai-c
       "options": {
         "baseURL": "https://example.com/v1",
         "apiKey": "{env:ROUTER_API_KEY}",
-        "cache": true,
         "discoveryTimeout": 30000
       }
     }
@@ -233,12 +228,11 @@ opencode
 | --------------------- | --------- | ----------- | ------------------------------------------------------ |
 | `baseURL`               | `string`    | `http://localhost:20128` | 9Router API endpoint                                   |
 | `apiKey`                | `string`    | —           | API key (if required by backend)                       |
-| `cache`                 | `boolean`   | `true`      | Save the model list to `~/.cache/opencode-9router/` as offline fallback |
 | `discoveryTimeout`      | `number`    | `30000` (30s)  | Timeout for `/v1/models` request in milliseconds     |
 | `excludeModels`         | `string[]`  | `[]`        | Glob patterns (`*` wildcard, case-insensitive) of model IDs to hide |
 | `modelOverrides`        | `object`    | `{}`        | Per-model config overrides keyed by exact model ID (e.g. custom token limits) |
 
-### Example with cache and timeout tuning
+### Example with timeout tuning
 
 ```json
 {
@@ -248,7 +242,6 @@ opencode
       "name": "Local Router",
       "options": {
         "baseURL": "http://localhost:20128",
-        "cache": true,
         "discoveryTimeout": 60000
       }
     },
@@ -312,9 +305,6 @@ for example, should not advertise a frontier context window).
 - **Overrides** are keyed by exact model ID and merged over the discovered
   config; `limit` merges per field, so setting `output` alone keeps the
   discovered `context`.
-- **Cache behavior:** the discovery cache stores the raw inventory and curation
-  is applied on every read. Changing these options takes effect on the next
-  load — no cache expiry wait, no manual cache clear.
 - Both V1 (`provider` + `options`) and V2 (`providers` + plugin `options`) are
   supported. In V2 the options may live on the plugin (applies to every
   `9router*` provider) or on an individual `providers[]` entry, where an entry's
@@ -330,33 +320,14 @@ for example, should not advertise a frontier context window).
     to you.** It only matters when the key is in the plugin options and a
     *different* URL for the same provider is set under OpenCode's `providers`.
     Then, just after startup, a request can carry that key to the `providers`
-    URL until the next refresh removes it (at most 5 minutes while reloads
-    succeed). To avoid this, put that URL and its key together in the
+    URL before the plugin observes the conflict and withdraws the key. To
+    avoid this, put that URL and its key together in the
     provider's `settings`.
-  V2 ignores curation and cache options placed in `providers.<id>.settings`.
+  V2 ignores curation options placed in `providers.<id>.settings`.
 - **Precedence:** models you define in `opencode.json` win over discovery and are
   kept even if excluded or not discovered. In overrides, only `name`, `limit`,
   `modalities`, `attachment`, `reasoning`, `temperature`, `tool_call`, `search`
   and `thinkingLevels` are read; invalid values are ignored.
-
-### Disable cache
-
-```json
-{
-  "provider": {
-    "9router": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "Local Router",
-      "options": {
-        "baseURL": "http://localhost:20128",
-        "apiKey": "sk-...",
-        "cache": false,
-        "discoveryTimeout": 30000
-      }
-    }
-  }
-}
-```
 
 ## Usage
 
@@ -388,26 +359,50 @@ for example, should not advertise a frontier context window).
 
 ## How It Works
 
-```
-opencode.json "plugin": ["opencode-9router-provider@latest"]
-  ↓
-Plugin loads at startup detects 9Router-family providers in config
-  ↓
-For each provider:
-  GET {baseURL}/v1/models with 30s timeout (configurable)
-     └─ If OK → register live models + save a copy
-     └─ If fail → use the saved copy (if it exists), else skip
-  ↓
-config hook creates/updates provider with discovered models
-  ↓
-Provider appears in /models
+The plugin reads only 9Router's `/v1/models` and, for legacy routes, `/v1/models/info`. Curation applies before publication. No model data is stored locally; `cache` and `cacheTTL` are ignored, and existing cache files are left untouched.
+
+### Reload and discovery failures
+
+On V2, background refreshes retain published models while preparing a replacement. A router whose refresh fails keeps its published models; the others still update. A first load waits for discovery, then registers the successful targets; one failed router does not block the others. Routers configured under `providers` are only visible after plugin setup, so on a cold start submitted prompts are held until those have been discovered or have failed. Synthetic messages, shell messages and compaction are not held.
+
+On `/reload`, the new instance registers the previously published inventory immediately and rediscovers in the background. A failed discovery keeps that inventory. It is held in the server's memory only, per project and plugin options, and is lost when the server restarts. A provider removed from config can stay listed until then.
+
+After a restart there is nothing to reuse. To keep a critical model usable if discovery fails then, configure that model explicitly in OpenCode. Use the same endpoint and credentials for the provider and plugin discovery, and replace the example model ID and limits with the router's values. This is ordinary OpenCode configuration, not a local discovery cache.
+
+```jsonc
+{
+  "plugins": [{
+    "package": "opencode-9router-provider@latest",
+    "options": {
+      "baseURL": "{env:ROUTER_BASE_URL}",
+      "apiKey": "{env:ROUTER_API_KEY}"
+    }
+  }],
+  "providers": {
+    "9router": {
+      "name": "9Router",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "{env:ROUTER_BASE_URL}",
+        "apiKey": "{env:ROUTER_API_KEY}"
+      },
+      "models": {
+        "vendor/model": { "name": "Critical model", "limit": { "context": 200000, "output": 16000 } }
+      }
+    }
+  }
+}
 ```
 
-### Cache storage
-
-Cache files are stored at `~/.cache/opencode-9router/discovery-{providerKey}-{base64url}.json` (under `XDG_CACHE_HOME` if set), one per provider and `baseURL`. The cache directory also stores the models.dev capability catalog (`models-dev.json`).
+This works when the model endpoint itself is healthy. It does not keep every discovered model available or eliminate reload wait time.
 
 ## Changelog
+
+### v0.4.0 — Reload without interruption
+- `/reload` serves the previous model list (memory only) while rediscovering; in-flight requests finish
+- Cold start: prompts wait for discovery, including routers configured under `providers`
+- A failed refresh keeps the published models; a mismatched key is withdrawn first
+- Only 9Router metadata is used: the disk cache, models.dev catalog and `cache` option are gone
 
 ### v0.3.0 — Live and quiet
 - Always fetch live; the cache is only the offline fallback. `cacheTTL` is ignored
@@ -495,7 +490,7 @@ After publishing to npm, verify the plugin works end-to-end:
 opencode models 9router-local --print-logs --log-level DEBUG
 ```
 
-This runs model discovery against the published package with full debug logging to confirm caching, timeout, and capability resolution are working correctly.
+This runs model discovery against the published package with full debug logging to confirm discovery, timeout, and capability resolution are working correctly.
 
 ### Publish
 
@@ -518,8 +513,7 @@ opencode-9router/
     host.ts           # Inlined host defaults (no runtime dependencies)
     v2-map.ts         # V1 ModelConfig → V2 Model.Info mapping
     discovery.ts      # Model discovery pipeline
-    capabilities.ts   # Capability resolution (catalog + per-model API)
-    cache.ts          # Discovery + models.dev cache
+    capabilities.ts   # 9Router capability resolution
     types.ts          # Shared types
     utils.ts          # Shared helpers
     constants.ts      # Models, defaults, prefixes

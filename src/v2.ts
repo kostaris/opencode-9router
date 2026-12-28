@@ -38,7 +38,6 @@ interface ProviderTarget {
   apiKey?: string;
   /** False keeps the key out of the published provider settings. */
   publishKey?: boolean;
-  cacheEnabled: boolean;
   discoveryTimeout: number;
   curation: CurationOptions;
 }
@@ -60,11 +59,6 @@ function asString(value: unknown): string | undefined {
 /** Coerce an unknown value to a finite number when possible. */
 function asNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-/** Coerce an unknown value to a boolean when possible. */
-function asBoolean(value: unknown): boolean | undefined {
-  return typeof value === "boolean" ? value : undefined;
 }
 
 /** Check whether a value is a non-null object with string keys. */
@@ -159,7 +153,6 @@ function resolveTargets(
 ): ProviderTarget[] {
   const targets = new Map<string, ProviderTarget>();
 
-  const optCache = asBoolean(options.cache) ?? true;
   const optTimeout = asNumber(options.discoveryTimeout) ?? DISCOVERY_TIMEOUT;
   const optCuration = normalizeCuration(options);
   // A global key without a URL belongs to the default URL only.
@@ -185,7 +178,6 @@ function resolveTargets(
         asString(entry.name) ??
         (key === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : key),
       ...endpoint,
-      cacheEnabled: asBoolean(entry.cache) ?? optCache,
       discoveryTimeout: asNumber(entry.discoveryTimeout) ?? optTimeout,
       curation: mergeCuration(optCuration, normalizeCuration(entry)),
     });
@@ -201,7 +193,6 @@ function resolveTargets(
       name:
         asString(info.name) ?? (id === PLUGIN_NAME ? PROVIDER_DISPLAY_NAME : id),
       ...resolveEndpoint(info.settings, optEndpoint),
-      cacheEnabled: optCache,
       discoveryTimeout: optTimeout,
       curation: optCuration,
     });
@@ -213,13 +204,49 @@ function resolveTargets(
       key: PLUGIN_NAME,
       name: PROVIDER_DISPLAY_NAME,
       ...resolveEndpoint(optEndpoint),
-      cacheEnabled: optCache,
       discoveryTimeout: optTimeout,
       curation: optCuration,
     });
   }
 
   return Array.from(targets.values());
+}
+
+/**
+ * Last published inventory per project and plugin options, so a reloaded
+ * instance can serve it while rediscovering. RAM only; lost on restart.
+ * ponytail: a provider removed from config stays listed until restart; needs
+ * host-side provenance to tell it from our own registration.
+ */
+function snapshots(): Map<string, Snapshot> {
+  const store = globalThis as { [key: symbol]: unknown };
+  return (store[Symbol.for("opencode-9router.snapshots")] ??= new Map()) as Map<string, Snapshot>;
+}
+
+/** Published inventory plus the targets discovery has already dealt with. */
+interface Snapshot {
+  providers: CapturedProvider[];
+  covered: string[];
+}
+
+/**
+ * Keep only keys the plugin options supplied. A key from OpenCode config is
+ * re-applied by the host, and must not follow a URL the user has since changed.
+ */
+function restorable(providers: CapturedProvider[], options: PluginOptions): CapturedProvider[] {
+  const entries = Array.isArray(options.providers) ? options.providers : [];
+  const own = new Set([options, ...entries].map((entry) => asString((entry as Record<string, unknown>)?.apiKey)));
+  return providers.map((provider) => {
+    const { apiKey, ...settings } = provider.info.settings ?? {};
+    return apiKey && !own.has(asString(apiKey))
+      ? { ...provider, info: { ...provider.info, settings } }
+      : provider;
+  });
+}
+
+/** Identity of what a discovery reads: provider, endpoint and credential. */
+function targetID(target: ProviderTarget): string {
+  return JSON.stringify([target.key, ensureAPIPath(normalizeBaseURL(target.baseURL)), target.apiKey]);
 }
 
 /** Build the V2 provider info record for a target. */
@@ -261,60 +288,48 @@ export const nineRouterV2: Plugin.Plugin = {
     };
 
     const source: { providers: CapturedProvider[] } = { providers: [] };
-    let disposed = false;
+    const snapshotKey = JSON.stringify([ctx.location?.directory, ctx.options]);
+    const remember = (providers: CapturedProvider[]) => {
+      if (providers.length) snapshots().set(snapshotKey, { providers, covered: [...covered] });
+    };
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
     let refreshRunning = false;
     let refreshPending = false;
-    let refreshTask: Promise<void> | undefined;
+    let publication: Promise<void> | undefined;
+    /** Targets already discovered, or attempted by a pass after setup. */
+    const covered = new Set<string>();
+    /** Held prompts, released by the next completed pass. */
+    const waiters: Array<() => void> = [];
+    // Host registry may still contain these old key/URL pairs after a rejected publication.
+    let lastPublished = source.providers;
     /** Discover and map models for the given resolved targets. */
-    const discoverTargets = async (
-      resolvedTargets: readonly ProviderTarget[],
-    ): Promise<CapturedProvider[]> => {
-      const results = await Promise.all(
-        resolvedTargets.map(async (target): Promise<CapturedProvider> => {
+    const discoverTargets = (resolvedTargets: readonly ProviderTarget[]) =>
+      Promise.all(
+        resolvedTargets.map(async (target): Promise<CapturedProvider | null> => {
           const normalizedURL = normalizeBaseURL(target.baseURL);
           const apiURL = ensureAPIPath(normalizedURL);
           const models = await discoverModels(
             normalizedURL,
             target.apiKey,
-            target.cacheEnabled,
             target.discoveryTimeout,
-            target.key,
             log,
             target.curation,
+            signal,
           );
-          if (models) {
-            log(
-              "info",
-              `[${target.key}] Discovered ${Object.keys(models).length} models from ${apiURL}`,
-            );
-          } else {
-            log(
-              "warn",
-              `[${target.key}] Failed to discover models from ${apiURL}. Check if the service is running and accessible.`,
-            );
-          }
+          if (!models) return null;
           const info = buildProviderInfo(
             target.key,
             target.name,
             apiURL,
             target.publishKey === false ? undefined : target.apiKey,
           );
-          // A failed refresh keeps the last inventory from the same endpoint.
-          const previous = source.providers.find(
-            (provider) => provider.key === target.key && provider.info.settings?.baseURL === apiURL,
-          );
-          return {
-            key: target.key,
-            info,
-            models: models ? toModelInfos(target.key, models) : (previous?.models ?? []),
-          };
+          return { key: target.key, info, models: toModelInfos(target.key, models) };
         }),
       );
-      return results;
-    };
 
-    /** Re-list providers, rediscover models, and replay the transforms. */
-    const refresh = async (): Promise<void> => {
+    /** Resolve target settings without using known key/endpoint merges from the host. */
+    const listTargets = async () => {
       let existing: ExistingProvider[] = [];
       try {
         const listed: unknown = await ctx.provider.list();
@@ -322,47 +337,76 @@ export const nineRouterV2: Plugin.Plugin = {
       } catch {
         log(
           "warn",
-          "[9router-provider] Unable to list existing providers; using options/defaults",
+          "Unable to list existing providers; retaining published definitions",
         );
+        return null;
       }
 
-      // Ignore echoed keys, publish without them and look again: a key that is
-      // still listed afterwards is the user's own.
-      let echoed = false;
+      // A key still listed after removing our contribution belongs to the user.
+      const echoed = new Set<string>();
       existing = existing.map((record) => {
-        const published = source.providers.find((provider) => provider.key === record.id);
+        const published = lastPublished.find((provider) => provider.key === record.id);
         if (!isEchoedKey(record.settings, published?.info.settings)) return record;
-        echoed = true;
+        echoed.add(record.id);
         return { ...record, settings: { ...record.settings, apiKey: undefined } };
       });
 
-      const resolvedTargets = resolveTargets(existing, ctx.options);
-      const nextProviders = await discoverTargets(resolvedTargets);
-      if (disposed) {
-        return;
+      return { targets: resolveTargets(existing, ctx.options), echoed };
+    };
+
+    /** Withdraw our contribution of credentials known to be paired with another endpoint. */
+    const stripEchoes = (providers: CapturedProvider[], echoed: ReadonlySet<string>) =>
+      providers.map((provider) => {
+        if (!echoed.has(provider.key)) return provider;
+        const { apiKey: _key, ...settings } = provider.info.settings ?? {};
+        return { ...provider, info: { ...provider.info, settings } };
+      });
+
+    const publish = async (candidate: CapturedProvider[], rollback = source.providers): Promise<void> => {
+      source.providers = candidate;
+      try {
+        publication = ctx.provider.reload();
+        await publication;
+        lastPublished = candidate;
+        remember(candidate);
+      } catch {
+        source.providers = rollback;
+        throw new Error("Provider registry rejected the refresh");
+      } finally {
+        publication = undefined;
+      }
+    };
+
+    /** Resolves false only when another pass must follow before prompts may go. */
+    const refresh = async (): Promise<boolean> => {
+      const settings = await listTargets();
+      if (!settings || signal.aborted) return true;
+
+      const { targets, echoed } = settings;
+      if (echoed.size) {
+        // Withdraw known mismatched keys before waiting on any network discovery.
+        const safe = stripEchoes(source.providers, echoed);
+        await publish(safe, safe);
+        refreshPending = true; // Re-list to find any user-owned credential.
+        return false;
       }
 
-      // Source variants must refresh too. Never reapply discovery over configured
-      // model overrides; OpenCode merges those after provider source definitions.
-      const previous = source.providers;
-      const changed = JSON.stringify(previous) !== JSON.stringify(nextProviders);
-      source.providers = nextProviders;
-      if (changed) {
-        try {
-          await ctx.provider.reload();
-        } catch (error) {
-          // Retry unchanged discovery after a failed publication.
-          source.providers = previous;
-          throw error;
-        }
-      }
-      // Only after a successful publish, or a failing reload would loop.
-      if (echoed) refreshPending = true;
+      const results = await discoverTargets(targets);
+      if (signal.aborted) return true;
+      // A router that failed keeps its published entry; the others update.
+      const candidate = results
+        .map((result, i) => result ?? source.providers.find((current) => current.key === targets[i].key))
+        .filter((provider) => provider !== undefined);
+      const signature = JSON.stringify(candidate);
+      if (source.providers !== lastPublished || JSON.stringify(lastPublished) !== signature) await publish(candidate);
+      for (const target of targets) covered.add(targetID(target));
+      remember(source.providers);
+      return true;
     };
 
     /** Coalesce refresh requests so only one discovery runs at a time. */
     const scheduleRefresh = (): void => {
-      if (disposed) {
+      if (signal.aborted) {
         return;
       }
       refreshPending = true;
@@ -371,27 +415,46 @@ export const nineRouterV2: Plugin.Plugin = {
       }
 
       refreshRunning = true;
-      refreshTask = (async () => {
+      void (async () => {
         try {
-          while (refreshPending && !disposed) {
+          while (refreshPending && !signal.aborted) {
             refreshPending = false;
             current = new Set();
-            await refresh();
-            reported = current; // anything that recovered may be reported again
+            const waiting = waiters.splice(0);
+            let done = true; // A failed refresh releases too.
+            try {
+              done = await refresh();
+            } finally {
+              if (done || signal.aborted) for (const release of waiting) release();
+              else waiters.push(...waiting);
+            }
+            reported = current;
           }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          await log("error", `[9router-provider] Refresh failed: ${message}`);
+        } catch {
+          if (!signal.aborted) await log("error", "Provider refresh failed; retaining published definitions");
         }
       })().finally(() => {
         refreshRunning = false;
-        refreshTask = undefined;
-        if (refreshPending && !disposed) {
-          scheduleRefresh();
-        }
+        if (refreshPending && !signal.aborted) scheduleRefresh();
       });
     };
 
+    // A reload registers the previous inventory at once and rediscovers in the
+    // background (the zero-delay retry below). Only a cold setup waits.
+    const stale = snapshots().get(snapshotKey);
+    if (stale) {
+      source.providers = restorable(stale.providers, ctx.options);
+      for (const id of stale.covered) covered.add(id);
+    } else {
+      const initial = await listTargets();
+      if (initial) {
+        const results = await discoverTargets(initial.targets);
+        source.providers = results.filter((provider) => provider !== null);
+        initial.targets.forEach((target, i) => {
+          if (results[i]) covered.add(targetID(target));
+        });
+      }
+    }
     await ctx.provider.transform((editor) => {
       for (const provider of source.providers) {
         if (editor.get(provider.key)) {
@@ -413,16 +476,32 @@ export const nineRouterV2: Plugin.Plugin = {
       }
     });
 
-    const eventAbort = new AbortController();
-    const eventTask = (async () => {
+    lastPublished = source.providers;
+    remember(source.providers);
+    // OpenCode loads `providers` config after this setup, so hold prompts while
+    // any configured router has not been discovered or attempted yet.
+    // ponytail: the hook cannot be scoped to a model, so any first prompt waits.
+    let gate: Promise<void> | undefined;
+    await ctx.session?.hook("prompt", () =>
+      (gate ??= (async () => {
+        const settings = await listTargets();
+        if (!settings || signal.aborted) return;
+        if (settings.targets.every((target) => covered.has(targetID(target)))) return;
+        await new Promise<void>((release) => {
+          waiters.push(release);
+          scheduleRefresh();
+        });
+      })()),
+    );
+    void (async () => {
       try {
-        for await (const event of ctx.event.subscribe({ signal: eventAbort.signal })) {
+        for await (const event of ctx.event.subscribe({ signal })) {
           if (event.type === "provider.updated") {
             scheduleRefresh();
           }
         }
       } catch (error) {
-        if (!disposed) {
+        if (!signal.aborted) {
           const message = error instanceof Error ? error.message : String(error);
           await log("warn", `[9router-provider] Event subscription failed: ${message}`);
         }
@@ -435,14 +514,13 @@ export const nineRouterV2: Plugin.Plugin = {
     const timer = setInterval(scheduleRefresh, REFRESH_INTERVAL);
 
     return async () => {
-      disposed = true;
+      lifetime.abort();
+      for (const release of waiters.splice(0)) release();
       for (const retryTimer of retryTimers) {
         clearTimeout(retryTimer);
       }
       clearInterval(timer);
-      eventAbort.abort();
-      await eventTask;
-      await refreshTask;
+      await publication?.catch(() => undefined);
     };
   },
 };

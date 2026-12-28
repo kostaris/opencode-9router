@@ -9,8 +9,6 @@ import assert from "node:assert/strict";
 import {
   isComboModel,
   forceComboConfig,
-  findModelsDevMatch,
-  findModelsDevMatchExact,
   isRealRouterSignal,
 } from "./dist/capabilities.js";
 
@@ -65,24 +63,7 @@ for (const effort of efforts) {
 }
 console.log("PASS");
 
-console.log("\n=== Test 5: findModelsDevMatchExact rejects loose substring hits ===");
-const catalog = [
-  { id: "openai/gpt-4-turbo-vision", attachment: true, tool_call: true },
-  { id: "openai/gpt-5.6-luna", attachment: true, reasoning: true, limit: { context: 1050000, output: 128000 } },
-  { id: "deepseek/deepseek-v4-flash", reasoning: true, limit: { context: 1000000, output: 384000 } },
-];
-assert.equal(
-  findModelsDevMatchExact("vision", catalog),
-  null,
-  "loose substring match must be rejected for combos"
-);
-assert.ok(findModelsDevMatch("vision", catalog), "loose matcher still matches (non-combo path)");
-assert.ok(findModelsDevMatchExact("gpt-5.6-luna", catalog), "exact segment match is accepted");
-assert.ok(findModelsDevMatchExact("deepseek-v4-flash", catalog), "exact match works with prefix strip");
-assert.equal(findModelsDevMatchExact("executor", catalog), null, "unknown combo has no exact match");
-console.log("PASS");
-
-console.log("\n=== Test 6: isRealRouterSignal ignores capability stubs ===");
+console.log("\n=== Test 5: isRealRouterSignal ignores capability stubs ===");
 assert.equal(
   isRealRouterSignal({ id: "executor", capabilities: { vision: false, audioInput: false, tools: true, reasoning: false, search: false } }),
   false,

@@ -65,8 +65,6 @@ export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
           const normalizedURL = normalizeBaseURL(baseURL);
           const apiURL = ensureAPIPath(normalizedURL);
 
-          // Per-provider cache configuration
-          const cacheEnabled = (options?.cache as boolean) ?? true;
           const discoveryTimeout = (options?.discoveryTimeout as number) ?? DISCOVERY_TIMEOUT;
 
           // Per-provider curation (excludeModels / modelOverrides)
@@ -75,7 +73,7 @@ export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
             modelOverrides: options?.modelOverrides,
           };
 
-          const discovered = await discoverModels(normalizedURL, apiKey, cacheEnabled, discoveryTimeout, key, log, curation);
+          const discovered = await discoverModels(normalizedURL, apiKey, discoveryTimeout, log, curation);
 
           const entry = provider[key] as Record<string, unknown>;
           entry.npm ??= "@ai-sdk/openai-compatible";

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const packageJson = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
@@ -31,7 +29,6 @@ console.log("V2 entrypoint and package export checks passed");
 // Prove that models captured before config providers are visible still land on
 // those providers once a `provider.updated` replay happens.
 
-process.env.XDG_CACHE_HOME = await mkdtemp(join(tmpdir(), "opencode-9router-v2-"));
 const { nineRouterV2 } = await import("./dist/v2.js");
 
 const providerRecords = new Map();
@@ -132,7 +129,7 @@ const replayProviderTransforms = () => {
 
 const eventSubscribers = [];
 const context = {
-  options: { cache: false },
+  options: {},
   provider: {
     list: async () => Array.from(providerRecords.values()),
     transform: async (callback) => {
@@ -171,12 +168,6 @@ globalThis.fetch = async (input) => {
   const url = typeof input === "string" ? input : input.url;
   if (url.includes("/models/info")) {
     return new Response(JSON.stringify({ id: "model", capabilities: { tools: true } }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
-  }
-  if (url.includes("api.json") || url.includes("models.dev")) {
-    return new Response(JSON.stringify({ test: { models: {} } }), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
@@ -248,12 +239,3 @@ try {
   globalThis.fetch = originalFetch;
   await cleanup?.();
 }
-
-const { readStaleDiscoveryCache } = await import("./dist/cache.js");
-const cacheURL = "https://offline-router.test/v1";
-const cacheDir = join(process.env.XDG_CACHE_HOME, "opencode-9router");
-const cacheFile = join(cacheDir, `discovery-9router-${Buffer.from(cacheURL).toString("base64url")}.json`);
-const legacyModels = { "vendor/model-a": { name: "Previously discovered model" } };
-await mkdir(cacheDir, { recursive: true });
-await writeFile(cacheFile, JSON.stringify({ v: 3, models: legacyModels }));
-assert.deepEqual(readStaleDiscoveryCache(cacheURL, "9router"), legacyModels);
