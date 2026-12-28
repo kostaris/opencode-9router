@@ -4,10 +4,8 @@
 //      falls back to context_length/max_completion_tokens (top-level).
 //   2. Invalid upstream values (0, NaN, Infinity, floats, junk strings) never
 //      produce a limit — toPositiveInt guards every assignment.
-//   3. findModelsDevMatch mirrors models.dev entry limit into capabilities so
-//      catalog limits reach config.limit through the same validated path.
 import assert from "node:assert/strict";
-import { mapRouterCapabilities, findModelsDevMatch } from "./dist/capabilities.js";
+import { mapRouterCapabilities } from "./dist/capabilities.js";
 import { toPositiveInt } from "./dist/utils.js";
 
 console.log("=== Test 1: toPositiveInt validation ===");
@@ -93,37 +91,6 @@ const partial = mapRouterCapabilities({
   capabilities: { contextWindow: 100000, maxOutput: 0 },
 });
 assert.equal(partial.limit, undefined, "valid context with invalid output must not emit a partial limit");
-console.log("PASS");
-
-console.log("\n=== Test 7: models.dev catalog limits flow via findModelsDevMatch ===");
-const catalog = [
-  { id: "openai/gpt-5.2", attachment: true, tool_call: true, limit: { context: 1000000, output: 32000 } },
-  { id: "anthropic/claude-sonnet-5", limit: { context: 200000, output: 64000 } },
-];
-const match = findModelsDevMatch("oc/gpt-5.2", catalog);
-assert.ok(match, "models.dev should match oc/gpt-5.2");
-const fromCatalog = mapRouterCapabilities(match);
-assert.deepEqual(
-  fromCatalog.limit,
-  { context: 1000000, output: 32000 },
-  "models.dev entry limit.context/output should reach config.limit"
-);
-assert.equal(fromCatalog.attachment, true, "models.dev attachment should still map");
-assert.equal(fromCatalog.tool_call, true, "models.dev tool_call should still map");
-console.log("PASS");
-
-console.log("\n=== Test 8: models.dev entry without limit yields no limit ===");
-const noLimitMatch = findModelsDevMatch("oc/gpt-5.2", [
-  { id: "openai/gpt-5.2", attachment: true },
-]);
-assert.ok(noLimitMatch, "entry without limit should still match");
-const noLimitConfig = mapRouterCapabilities(noLimitMatch);
-assert.equal(noLimitConfig.limit, undefined, "limit stays unset when models.dev entry has no limit");
-assert.equal(noLimitConfig.attachment, true, "other capabilities still mapped");
-console.log("PASS");
-
-console.log("\n=== Test 9: no match returns null ===");
-assert.equal(findModelsDevMatch("oc/unknown-model", catalog), null, "no catalog match should return null");
 console.log("PASS");
 
 console.log("\n✅ All tests passed!");

@@ -1,10 +1,9 @@
 import type { ModelConfig, RouterModelInfo } from "./types.js";
-import { readStaleDiscoveryCache, writeDiscoveryCache } from "./cache.js";
 import { forceComboConfig, isComboModel, mapRouterCapabilities, resolveCapabilitiesBatch } from "./capabilities.js";
 import { DEFAULT_THINKING_LEVELS } from "./constants.js";
 import type { CurationOptions } from "./curation.js";
 import { applyCuration, normalizeCuration, toThinkingLevels } from "./curation.js";
-import { ensureAPIPath, formatModelName } from "./utils.js";
+import { ensureAPIPath, formatModelName, withDiscoveryTimeout } from "./utils.js";
 
 // ── Model Discovery ─────────────────────────────────────────
 
@@ -13,23 +12,15 @@ export type DiscoveryLogger = (
   level: "info" | "warn" | "error" | "debug",
   message: string,
 ) => Promise<void>;
-/**
- * Discover models from a 9Router-compatible API. Use the catalog and per-model
- * lookup to fill gaps in exact route metadata. Always fetches live; the cache
- * is only the fallback when the fetch fails.
- */
+/** Discover and curate live model metadata from 9Router alone. */
 export async function discoverModels(
   baseURL: string,
   apiKey: string | undefined,
-  cacheEnabled: boolean,
   discoveryTimeout: number,
-  providerKey: string,
   log: DiscoveryLogger,
   curation?: unknown,
+  signal?: AbortSignal,
 ): Promise<Record<string, ModelConfig> | null> {
-  // Curation is applied to every return path below, while the cache stores the
-  // raw inventory: changing excludeModels/modelOverrides must take effect on
-  // the next load instead of waiting for cache expiry.
   const curate = (models: Record<string, ModelConfig>): Record<string, ModelConfig> => {
     const options: CurationOptions = normalizeCuration(curation);
     const curated = applyCuration(models, options);
@@ -50,19 +41,17 @@ export async function discoverModels(
       headers["Authorization"] = `Bearer ${apiKey}`;
     }
     log("info", `[discovery] Fetching ${apiURL}/models with ${discoveryTimeout}ms timeout`);
-    const response = await fetch(`${apiURL}/models`, {
-      signal: AbortSignal.timeout(discoveryTimeout),
-      headers,
+    const data = await withDiscoveryTimeout(discoveryTimeout, signal, async (requestSignal) => {
+      const response = await fetch(`${apiURL}/models`, { signal: requestSignal, headers });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        throw new Error(`Fetch not OK: ${response.status} ${response.statusText}`);
+      }
+      return (await response.json()) as { data?: RouterModelInfo[] } | null;
     });
-    if (!response.ok) {
-      throw new Error(`Fetch not OK: ${response.status} ${response.statusText}`);
-    }
-    log("info", `[discovery] Fetch OK (${response.status}) for ${baseURL}`);
-
-    const data = (await response.json()) as {
-      data?: RouterModelInfo[];
-    };
-    if (!data.data || !Array.isArray(data.data) || data.data.length === 0) {
+    if (!Array.isArray(data?.data) || !data.data.length ||
+      data.data.some((model) => !model || typeof model.id !== "string" || !model.id.trim()) ||
+      new Set(data.data.map((model) => model.id)).size !== data.data.length) {
       throw new Error(`Empty or invalid response data from ${apiURL}/models`);
     }
 
@@ -84,7 +73,8 @@ export async function discoverModels(
     // Enrich with capabilities
     // Rows that already carry capabilities need no per-model request.
     const described = new Set(data.data.filter((m) => m.capabilities).map((m) => m.id));
-    const capabilities = await resolveCapabilitiesBatch(modelIds, apiURL, apiKey, comboIds, described);
+    const capabilities = await resolveCapabilitiesBatch(modelIds, apiURL, apiKey, comboIds, described, signal);
+    signal?.throwIfAborted();
     for (const model of data.data) {
       // Keep existing combo defaults (including their variants) as fallback.
       // The exact route's declarations still override conflicting fields.
@@ -101,29 +91,13 @@ export async function discoverModels(
           : [...DEFAULT_THINKING_LEVELS];
     }
 
-    // ── Cache write on success ──
-    if (cacheEnabled) {
-      writeDiscoveryCache(baseURL, models, providerKey);
-      log("info", `[discovery] Cached ${Object.keys(models).length} models for ${baseURL}`);
-    }
-
     return curate(models);
   } catch (err) {
+    if (signal?.aborted) return null;
     let msg = err instanceof Error ? err.message : String(err);
     // Header validation errors quote the value, which would log the key.
     if (apiKey?.trim()) msg = msg.replaceAll(apiKey.trim(), "***");
     await log("warn", `[discovery] Fetch threw for ${apiURL}/models: ${msg}`);
-    // ── Stale cache fallback: return expired cache if fetch failed ──
-    log("info", `[discovery] Fetch failed for ${baseURL}, trying stale cache fallback`);
-    if (cacheEnabled) {
-      const stale = readStaleDiscoveryCache(baseURL, providerKey);
-      if (stale) {
-        log("info", `[discovery] Stale cache fallback for ${baseURL} (${Object.keys(stale).length} models)`);
-        return curate(stale);
-      }
-      log("info", `[discovery] No stale cache for ${baseURL}, returning null`);
-    }
-
     return null;
   }
 }

@@ -40,7 +40,7 @@
   "scripts": {
     "build": "tsc",
     "pretest": "npm run build",
-    "test": "node test-minimal.mjs && node test-limit.mjs && node test-combo.mjs && node test-curation.mjs && node test-v2.mjs && node test-regressions.mjs && node --test test-discovery.mjs",
+    "test": "node test-minimal.mjs && node test-limit.mjs && node test-combo.mjs && node test-curation.mjs && node test-v2.mjs && node test-regressions.mjs && node --test test-discovery.mjs test-reload.mjs",
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {

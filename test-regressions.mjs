@@ -1,13 +1,10 @@
 // Regressions from review: V1 user config, V2 endpoint resolution, bad overrides,
 // key redaction and failed refresh.
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { discoverModels } from "./dist/discovery.js";
 import { NineRouterPlugin } from "./dist/plugin.js";
 import { nineRouterV2 } from "./dist/v2.js";
 
-process.env.XDG_CACHE_HOME = mkdtempSync(`${tmpdir()}/opencode-9router-reg-`);
 let down = false;
 const calls = [];
 globalThis.fetch = async (url, init) => {
@@ -40,7 +37,7 @@ down = false;
 
 // Bad override types are dropped instead of breaking discovery.
 const quiet = async () => {};
-const bad = await discoverModels("http://bad.test", undefined, false, 1000, "9router", quiet, {
+const bad = await discoverModels("http://bad.test", undefined, 1000, quiet, {
   modelOverrides: { "vendor/m": { modalities: { input: 5 }, limit: { context: "32k" }, reasoning: false } },
 });
 assert.equal(bad["vendor/m"].modalities, undefined);
@@ -49,7 +46,7 @@ assert.deepEqual(bad["vendor/m"].thinkingLevels, []);
 
 // An invalid key is never logged.
 const logs = [];
-await discoverModels("http://bad.test", "sk-secret\nx", false, 1000, "9router", async (_l, m) => logs.push(m));
+await discoverModels("http://bad.test", "sk-secret\nx", 1000, async (_l, m) => logs.push(m));
 assert.ok(logs.some((line) => line.includes("***")));
 assert.ok(!logs.join().includes("sk-secret"));
 
@@ -63,7 +60,7 @@ const run = async (options, records, check) => {
     options: { cache: false, ...options },
     provider: {
       list: async () => records,
-      transform: async (fn) => { publish = fn; },
+      transform: async (fn) => { publish = fn; fn({ get: () => undefined, add: (p) => published.set(p.info.id, p) }); },
       reload: async () => publish({ get: () => undefined, add: (p) => published.set(p.info.id, p) }),
     },
     event: { subscribe: ({ signal }) => ({ async *[Symbol.asyncIterator]() {
@@ -114,16 +111,17 @@ for (const [options, userKey] of [
   const config = { baseURL: "http://remote.test/v1", ...(userKey ? { apiKey: userKey } : {}) };
   const records = [];
   let publish, emit, settings;
+  const replay = () => publish({ get: () => undefined, add: ({ info }) => {
+    settings = { ...info.settings, ...config };
+    records[0] = { id: info.id, settings };
+  } });
   calls.length = 0;
   const cleanup = await nineRouterV2.setup({
     options: { cache: false, ...options },
     provider: {
       list: async () => records,
-      transform: async (fn) => { publish = fn; },
-      reload: async () => publish({ get: () => undefined, add: ({ info }) => {
-        settings = { ...info.settings, ...config };
-        records[0] = { id: info.id, settings };
-      } }),
+      transform: async (fn) => { publish = fn; replay(); },
+      reload: async () => replay(),
     },
     event: { subscribe: ({ signal }) => ({ async *[Symbol.asyncIterator]() {
       while (!signal.aborted) {
@@ -148,20 +146,18 @@ for (const [options, userKey] of [
 }
 // An echoed key plus a reload that keeps failing must not spin.
 {
-  let publish, emit, broken = false, reloads = 0;
+  let emit, reloads = 0;
   const records = [];
   const cleanup = await nineRouterV2.setup({
     options: { cache: false, apiKey: "GLOBAL" },
     provider: {
       list: async () => records,
-      transform: async (fn) => { publish = fn; },
+      transform: async (fn) => fn({ get: () => undefined, add: ({ info }) => {
+        records[0] = { id: info.id, settings: { ...info.settings, baseURL: "http://remote.test/v1" } };
+      } }),
       reload: async () => {
         reloads++;
-        if (broken) throw new Error("reload failed");
-        publish({ get: () => undefined, add: ({ info }) => {
-          records[0] = { id: info.id, settings: { ...info.settings, baseURL: "http://remote.test/v1" } };
-          broken = true;
-        } });
+        throw new Error("reload failed");
       },
     },
     event: { subscribe: ({ signal }) => ({ async *[Symbol.asyncIterator]() {
@@ -177,17 +173,17 @@ for (const [options, userKey] of [
   await cleanup();
   assert.ok(reloads >= 2 && reloads < 5, `reloads: ${reloads}`);
 }
-const proto = await discoverModels("http://bad.test", undefined, false, 1000, "9router", quiet, {
+const proto = await discoverModels("http://bad.test", undefined, 1000, quiet, {
   modelOverrides: { "vendor/m": { modalities: { output: ["Text"] } } },
 });
 assert.equal(proto["vendor/m"].modalities, undefined);
 
-// Live data beats a fresh cache; names come from the prefix; success is silent.
+// Every discovery is live; names come from the prefix; success is silent.
 const chatter = [];
 const live = (context) => {
   globalThis.fetch = async (url) => Response.json(String(url).endsWith("/v1/models")
     ? { data: [{ id: "cx/m", capabilities: {}, context_length: context, max_completion_tokens: 1 }] } : {});
-  return discoverModels("http://live.test", undefined, true, 1000, "9router", async (level) => chatter.push(level));
+  return discoverModels("http://live.test", undefined, 1000, async (level) => chatter.push(level));
 };
 await live(1);
 const second = await live(2);

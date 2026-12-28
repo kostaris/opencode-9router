@@ -1,15 +1,14 @@
-import type { ModelConfig, ModelModality, ModelsDevEntry, RouterModelInfo } from "./types.js";
+import { setTimeout as delay } from "node:timers/promises";
+import type { ModelConfig, ModelModality, RouterModelInfo } from "./types.js";
 import {
   COMBO_CONTEXT_WINDOW,
   COMBO_MAX_OUTPUT,
   COMBO_OWNER,
   DEFAULT_THINKING_LEVELS,
-  KNOWN_PROVIDER_PREFIXES,
   MAX_CONCURRENT_INFO,
   MODEL_INFO_TIMEOUT,
 } from "./constants.js";
-import { fetchModelsDevCatalog } from "./cache.js";
-import { toPositiveInt } from "./utils.js";
+import { toPositiveInt, withDiscoveryTimeout } from "./utils.js";
 
 // ── Capability Resolution ──────────────────────────────────
 
@@ -27,7 +26,7 @@ export function isComboModel(modelId: string, ownedBy?: string): boolean {
 
 /**
  * Capability fragment forced onto combo models that resolved no information
- * from the models.dev catalog or the per-model API. Assumes multimodal input
+ * from the per-model API. Assumes multimodal input
  * (text/image/audio), tool calling, and reasoning, and exposes thinking-level
  * variants explicitly so they survive OpenCode's id-based exclusions.
  */
@@ -55,26 +54,27 @@ async function fetchModelInfo(
   apiURL: string,
   modelId: string,
   apiKey?: string,
-  retries = 1,
+  signal?: AbortSignal,
 ): Promise<RouterModelInfo | null> {
-  for (let attempt = 0; attempt <= retries; attempt++) {
+  for (let attempt = 0; attempt <= 1; attempt++) {
     try {
       const headers: Record<string, string> = {};
-      if (apiKey) {
-        headers["Authorization"] = `Bearer ${apiKey}`;
-      }
-      const response = await fetch(
-        `${apiURL}/models/info?id=${encodeURIComponent(modelId)}`,
-        {
-          signal: AbortSignal.timeout(MODEL_INFO_TIMEOUT),
+      if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+      return await withDiscoveryTimeout(MODEL_INFO_TIMEOUT, signal, async (requestSignal) => {
+        const response = await fetch(`${apiURL}/models/info?id=${encodeURIComponent(modelId)}`, {
+          signal: requestSignal,
           headers,
-        },
-      );
-      if (!response.ok) return null;
-      return (await response.json()) as RouterModelInfo;
+        });
+        if (!response.ok) {
+          void response.body?.cancel().catch(() => undefined);
+          return null;
+        }
+        const info = (await response.json()) as RouterModelInfo | null;
+        return info?.id === modelId ? info : null;
+      });
     } catch {
-      if (attempt === retries) return null;
-      await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt)));
+      if (attempt === 1 || signal?.aborted) return null;
+      await delay(500, undefined, { signal });
     }
   }
   return null;
@@ -149,102 +149,6 @@ export function mapRouterCapabilities(
   return config;
 }
 
-/** Normalize a model ID for catalog comparison: strip a known provider
- * prefix, lowercase, and canonicalize dots to dashes. */
-function normalizeModelId(modelId: string): string {
-  const stripPrefixes = [
-    ...Object.keys(KNOWN_PROVIDER_PREFIXES),
-    "nvidia/",
-    "cmc/",
-    "azure/",
-    "aws/",
-    "gcp/",
-  ];
-
-  let stripped = modelId;
-  for (const prefix of stripPrefixes) {
-    if (modelId.startsWith(prefix)) {
-      stripped = modelId.slice(prefix.length);
-      break;
-    }
-  }
-
-  return stripped.toLowerCase().replace(/\./g, "-");
-}
-
-/** Last path segment of a catalog ID, normalized for comparison. */
-function catalogLastSegment(catalogId: string): string {
-  const parts = catalogId.toLowerCase().replace(/\./g, "-").split("/");
-  return parts[parts.length - 1] ?? "";
-}
-
-/** Project a models.dev entry onto the RouterModelInfo shape. */
-function toRouterModelInfo(entry: ModelsDevEntry): RouterModelInfo {
-  return {
-    id: entry.id,
-    modalities: entry.modalities,
-    capabilities: {
-      vision: entry.attachment,
-      tools: entry.tool_call,
-      reasoning: entry.reasoning,
-      // models.dev exposes token limits at the entry's top level as
-      // limit.context / limit.output. Mirror them onto the capabilities
-      // fields mapRouterCapabilities reads so they reach config.limit
-      // through the single validated path (toPositiveInt).
-      contextWindow: entry.limit?.context,
-      maxOutput: entry.limit?.output,
-    },
-  };
-}
-
-/**
- * Find the best models.dev catalog entry for a model ID, matching by suffix
- * (preferred) or substring after stripping known provider prefixes.
- * Returns null when nothing matches.
- */
-export function findModelsDevMatch(
-  modelId: string,
-  catalog: ModelsDevEntry[],
-): RouterModelInfo | null {
-  const normalized = normalizeModelId(modelId);
-
-  let bestMatch: ModelsDevEntry | null = null;
-
-  for (const entry of catalog) {
-    const catalogId = typeof entry.id === "string"
-      ? entry.id.toLowerCase().replace(/\./g, "-")
-      : "";
-    if (catalogId.endsWith(normalized)) {
-      bestMatch = entry;
-      break;
-    }
-    if (catalogId.includes(normalized) && !bestMatch) {
-      bestMatch = entry;
-    }
-  }
-
-  return bestMatch ? toRouterModelInfo(bestMatch) : null;
-}
-
-/**
- * Find a models.dev catalog entry whose final path segment exactly equals the
- * normalized model ID. Stricter than {@link findModelsDevMatch}: a loose
- * substring hit (e.g. `vision` → `gpt-4-turbo-vision`) is rejected, so combo
- * models are only treated as enriched when the catalog truly knows them.
- */
-export function findModelsDevMatchExact(
-  modelId: string,
-  catalog: ModelsDevEntry[],
-): RouterModelInfo | null {
-  const normalized = normalizeModelId(modelId);
-  for (const entry of catalog) {
-    if (typeof entry.id === "string" && catalogLastSegment(entry.id) === normalized) {
-      return toRouterModelInfo(entry);
-    }
-  }
-  return null;
-}
-
 /**
  * Whether a `/models/info` response carries a meaningful capability signal.
  * A bare `tools: true` (the default stub returned by some 9Router backends) is
@@ -260,49 +164,17 @@ export function isRealRouterSignal(info: RouterModelInfo): boolean {
 
 const CAPABILITY_BUDGET_MS = 10000;
 
-/**
- * Resolve capabilities for a batch of model IDs using the models.dev catalog
- * first, then falling back to per-model API queries within a time budget.
- *
- * Combo IDs (see {@link isComboModel}) are held to a stricter bar: they only
- * count as resolved on an exact models.dev match or a meaningful API signal,
- * so backends that return a capability stub for combos do not suppress the
- * forced multimodal defaults.
- */
+/** Fill gaps with bounded 9Router per-model lookups. Combo stubs do not suppress defaults. */
 export async function resolveCapabilitiesBatch(
   modelIds: string[],
   apiURL: string,
   apiKey?: string,
   comboIds?: ReadonlySet<string>,
   described?: ReadonlySet<string>,
+  signal?: AbortSignal,
 ): Promise<Record<string, Partial<ModelConfig>>> {
-  const capabilities: Record<string, Partial<ModelConfig>> = {};
-
-  // 1. Fetch models.dev catalog first (cached 1h → near-instant most runs)
-  const catalog = await fetchModelsDevCatalog();
-
-  // 2. Resolve from catalog, queue remainder for API
-  const pendingIds: string[] = [];
-  for (const id of modelIds) {
-    const isCombo = comboIds?.has(id) ?? false;
-    let resolved = false;
-    if (catalog) {
-      const match = isCombo
-        ? findModelsDevMatchExact(id, catalog)
-        : findModelsDevMatch(id, catalog);
-      if (match?.capabilities) {
-        capabilities[id] = mapRouterCapabilities(match);
-        resolved = true;
-      }
-    }
-    if (!resolved && !described?.has(id)) {
-      pendingIds.push(id);
-    }
-  }
-
-  // 3. Only hit per-model API for models not in catalog, with time budget
-  if (pendingIds.length === 0) return capabilities;
-
+  const capabilities: Record<string, Partial<ModelConfig>> = Object.create(null);
+  const pendingIds = modelIds.filter((id) => !described?.has(id));
   const startTime = Date.now();
   for (let i = 0; i < pendingIds.length; i += MAX_CONCURRENT_INFO) {
     if (Date.now() - startTime > CAPABILITY_BUDGET_MS) {
@@ -311,8 +183,9 @@ export async function resolveCapabilitiesBatch(
     }
     const batch = pendingIds.slice(i, i + MAX_CONCURRENT_INFO);
     const results = await Promise.allSettled(
-      batch.map((id) => fetchModelInfo(apiURL, id, apiKey)),
+      batch.map((id) => fetchModelInfo(apiURL, id, apiKey, signal)),
     );
+    signal?.throwIfAborted();
     for (let j = 0; j < batch.length; j++) {
       const result = results[j];
       if (result.status === "fulfilled" && result.value) {

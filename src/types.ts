@@ -1,8 +1,7 @@
 // ── Shared Types ───────────────────────────────────────────
 
 /**
- * Optional token limit values carried by 9Router responses and the models.dev
- * catalog. Number and string forms are both possible (values arrive via JSON).
+ * Optional token limit values carried by 9Router as numbers or strings.
  */
 export type TokenLimitValue = number | string;
 
@@ -72,19 +71,4 @@ export interface RouterModelInfo {
   output_modalities?: string[];
   modalities?: { input?: string[]; output?: string[] };
   architecture?: { input_modalities?: string[]; output_modalities?: string[] };
-}
-
-/**
- * Single entry of the models.dev capability catalog. Shape mirrors a subset
- * of RouterModelInfo plus catalog-specific fields (`attachment`, modalities).
- */
-export interface ModelsDevEntry {
-  id: string;
-  attachment?: boolean;
-  reasoning?: boolean;
-  tool_call?: boolean;
-  capabilities?: RouterModelInfo["capabilities"];
-  modalities?: { input?: string[]; output?: string[] };
-  limit?: ModelLimits;
-  [key: string]: unknown;
 }

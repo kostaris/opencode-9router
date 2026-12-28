@@ -16,12 +16,26 @@ export function formatModelName(modelId: string): string {
     : modelId;
 }
 
-/**
- * Sanitize a string to contain only safe filename characters.
- * Replaces any character that is NOT alphanumeric, dash, underscore, or dot with an underscore.
- */
-export function safeFilename(input: string): string {
-  return input.replace(/[^a-zA-Z0-9._-]/g, "_");
+/** Apply a timeout through response consumption, with optional discovery-only cancellation. */
+export async function withDiscoveryTimeout<T>(
+  ms: number,
+  parent: AbortSignal | undefined,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  parent?.throwIfAborted();
+  const timeout = AbortSignal.timeout(ms);
+  if (!parent) return run(timeout);
+  const controller = new AbortController();
+  const cancel = () => controller.abort(parent.reason);
+  const expire = () => controller.abort(timeout.reason);
+  parent.addEventListener("abort", cancel, { once: true });
+  timeout.addEventListener("abort", expire, { once: true });
+  try {
+    return await run(controller.signal);
+  } finally {
+    parent.removeEventListener("abort", cancel);
+    timeout.removeEventListener("abort", expire);
+  }
 }
 
 /** Strip trailing slashes from a base URL. */
