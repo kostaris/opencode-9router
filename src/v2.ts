@@ -256,14 +256,11 @@ export const nineRouterV2: Plugin.Plugin = {
     let refreshRunning = false;
     let refreshPending = false;
     let publication: Promise<void> | undefined;
-    let needsPublication = false;
     // Host registry may still contain these old key/URL pairs after a rejected publication.
     let lastPublished = source.providers;
     /** Discover and map models for the given resolved targets. */
-    const discoverTargets = async (
-      resolvedTargets: readonly ProviderTarget[],
-    ): Promise<CapturedProvider[] | null> => {
-      const results = await Promise.all(
+    const discoverTargets = (resolvedTargets: readonly ProviderTarget[]) =>
+      Promise.all(
         resolvedTargets.map(async (target): Promise<CapturedProvider | null> => {
           const normalizedURL = normalizeBaseURL(target.baseURL);
           const apiURL = ensureAPIPath(normalizedURL);
@@ -285,11 +282,9 @@ export const nineRouterV2: Plugin.Plugin = {
           return { key: target.key, info, models: toModelInfos(target.key, models) };
         }),
       );
-      return results.every((provider) => provider !== null) ? results : null;
-    };
 
-    /** Build the full replacement without changing the registered snapshot. */
-    const prepare = async () => {
+    /** Resolve target settings without using known key/endpoint merges from the host. */
+    const listTargets = async () => {
       let existing: ExistingProvider[] = [];
       try {
         const listed: unknown = await ctx.provider.list();
@@ -299,7 +294,7 @@ export const nineRouterV2: Plugin.Plugin = {
           "warn",
           "Unable to list existing providers; retaining published definitions",
         );
-        return { next: null, echoed: new Set<string>() };
+        return null;
       }
 
       // A key still listed after removing our contribution belongs to the user.
@@ -311,8 +306,7 @@ export const nineRouterV2: Plugin.Plugin = {
         return { ...record, settings: { ...record.settings, apiKey: undefined } };
       });
 
-      const next = await discoverTargets(resolveTargets(existing, ctx.options));
-      return { next, echoed };
+      return { targets: resolveTargets(existing, ctx.options), echoed };
     };
 
     /** Withdraw our contribution of credentials known to be paired with another endpoint. */
@@ -323,28 +317,36 @@ export const nineRouterV2: Plugin.Plugin = {
         return { ...provider, info: { ...provider.info, settings } };
       });
 
-    const refresh = async (): Promise<void> => {
-      const { next, echoed } = await prepare();
-      if (signal.aborted) return;
-
-      const previous = source.providers;
-      const rollback = echoed.size ? stripEchoes(previous, echoed) : previous;
-      const candidate = next ?? rollback;
-      if (!needsPublication && JSON.stringify(previous) === JSON.stringify(candidate)) return;
+    const publish = async (candidate: CapturedProvider[], rollback = source.providers): Promise<void> => {
       source.providers = candidate;
       try {
         publication = ctx.provider.reload();
         await publication;
         lastPublished = candidate;
-        needsPublication = false;
-      } catch (error) {
+      } catch {
         source.providers = rollback;
-        needsPublication = true;
-        throw error;
+        throw new Error("Provider registry rejected the refresh");
       } finally {
         publication = undefined;
       }
-      if (echoed.size) refreshPending = true;
+    };
+
+    const refresh = async (): Promise<void> => {
+      const settings = await listTargets();
+      if (!settings || signal.aborted) return;
+
+      const { targets, echoed } = settings;
+      if (echoed.size) {
+        // Withdraw known mismatched keys before waiting on any network discovery.
+        const safe = stripEchoes(source.providers, echoed);
+        await publish(safe, safe);
+        refreshPending = true; // Re-list to find any user-owned credential.
+        return;
+      }
+
+      const candidate = await discoverTargets(targets);
+      if (signal.aborted || !candidate.every((provider) => provider !== null)) return;
+      if (JSON.stringify(lastPublished) !== JSON.stringify(candidate)) await publish(candidate);
     };
 
     /** Coalesce refresh requests so only one discovery runs at a time. */
@@ -375,8 +377,9 @@ export const nineRouterV2: Plugin.Plugin = {
       });
     };
 
-    // Finish discovery before the host exposes this setup's provider transform.
-    source.providers = (await prepare()).next ?? [];
+    // Wait for discovery before registering. No prior inventory exists on cold setup.
+    const initial = await listTargets();
+    if (initial) source.providers = (await discoverTargets(initial.targets)).filter((provider) => provider !== null);
     await ctx.provider.transform((editor) => {
       for (const provider of source.providers) {
         if (editor.get(provider.key)) {

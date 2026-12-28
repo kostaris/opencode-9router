@@ -21,12 +21,14 @@ function registry() {
   let reloading = deferred();
   const rebuild = () => {
     const next = new Map();
-    transform({ get: () => undefined, add: (p) => next.set(p.info.id, p.models.map(({ id }) => id)) });
+    transform({ get: () => undefined, add: (p) => next.set(p.info.id, p) });
     if (rejection) throw Error("publish failed");
     view = next;
   };
   return {
     view: () => view,
+    ids: () => [...view.values()].map(({ models }) => models.map(({ id }) => id)),
+    rebuild,
     emit: () => { const pending = event; event = deferred(); pending.resolve(); },
     reject: (value) => { rejection = value; },
     nextReload: () => { reloading = deferred(); return reloading.promise; },
@@ -71,7 +73,7 @@ test("initial registration waits for all targets and background refresh publishe
   const cleanup = await settingUp;
   t.after(cleanup);
   const previous = host.view();
-  assert.deepEqual([...previous.values()], [["vendor/original"], ["vendor/other"]]);
+  assert.deepEqual(host.ids(), [["vendor/original"], ["vendor/other"]]);
 
   const failed = deferred();
   result = (url) => {
@@ -93,11 +95,13 @@ test("initial registration waits for all targets and background refresh publishe
   assert.equal(host.view(), previous);
 
   host.reject(false);
+  host.rebuild();
+  assert.deepEqual(host.view(), previous, "a later registry replay must not expose the rejected candidate");
   reloading = host.nextReload();
   host.emit();
   await reloading;
-  assert.deepEqual([...host.view().values()], [["vendor/updated"], ["vendor/updated"]]);
-  assert.deepEqual([...previous.values()], [["vendor/original"], ["vendor/other"]]);
+  assert.deepEqual(host.ids(), [["vendor/updated"], ["vendor/updated"]]);
+  assert.deepEqual([...previous.values()].map(({ models }) => models[0].id), ["vendor/original", "vendor/other"]);
 
   const started = deferred();
   const aborted = deferred();
@@ -109,4 +113,45 @@ test("initial registration waits for all targets and background refresh publishe
   await started.promise;
   await cleanup();
   await aborted.promise;
+});
+
+test("cold setup still registers the healthy router when another is unavailable", async (t) => {
+  const host = registry();
+  t.mock.method(globalThis, "fetch", async (url) => url === `${routers[0]}/v1/models`
+    ? Response.json({ data: [{ id: "vendor/healthy", capabilities: { vision: true }, context_length: 128000 }] })
+    : new Response(null, { status: 503 }));
+  const cleanup = await nineRouterV2.setup(host.ctx);
+  t.after(cleanup);
+  assert.deepEqual([...host.view().keys()], ["9router-0"]);
+  const [model] = host.view().get("9router-0").models;
+  assert.equal(model.id, "vendor/healthy");
+  assert.equal(model.limit.context, 128000);
+  assert.deepEqual(model.capabilities.input, ["text", "image"]);
+});
+
+test("withdraws a mismatched credential before blocking on rediscovery", { timeout: 5000 }, async (t) => {
+  const host = registry();
+  const [baseURL] = routers;
+  const otherURL = "https://changed.test";
+  host.ctx.options = { baseURL, apiKey: "fixture", providers: [{ key: "9router" }] };
+  const release = deferred();
+  const started = deferred();
+  t.after(() => release.resolve());
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.startsWith(otherURL)) {
+      started.resolve(opts.headers.Authorization);
+      await release.promise;
+    }
+    return inventory("vendor/model");
+  });
+  const cleanup = await nineRouterV2.setup(host.ctx);
+  t.after(cleanup);
+  const record = () => host.view().get("9router").info;
+  assert.equal(record().settings.apiKey, "fixture");
+  host.ctx.provider.list = async () => [{ id: "9router", settings: { ...record().settings, baseURL: otherURL } }];
+  host.emit();
+  assert.equal(await started.promise, undefined);
+  assert.equal(record().settings.apiKey, undefined);
+  assert.deepEqual(host.ids(), [["vendor/model"]]);
+  release.resolve();
 });

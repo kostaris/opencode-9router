@@ -320,8 +320,8 @@ for example, should not advertise a frontier context window).
     to you.** It only matters when the key is in the plugin options and a
     *different* URL for the same provider is set under OpenCode's `providers`.
     Then, just after startup, a request can carry that key to the `providers`
-    URL until the next refresh removes it (at most 5 minutes while reloads
-    succeed). To avoid this, put that URL and its key together in the
+    URL before the plugin observes the conflict and withdraws the key. To
+    avoid this, put that URL and its key together in the
     provider's `settings`.
   V2 ignores curation options placed in `providers.<id>.settings`.
 - **Precedence:** models you define in `opencode.json` win over discovery and are
@@ -363,7 +363,7 @@ The plugin reads only 9Router's `/v1/models` and, for legacy routes, `/v1/models
 
 ### Reload and discovery failures
 
-On V2, background refreshes retain published models while preparing a replacement. A failed discovery does not publish an incomplete list. Startup waits for discovery before registering the new inventory. New prompts can therefore wait during `/reload` on OpenCode 2.6.7. If discovery fails during a **full** reload, OpenCode may already have discarded the previous registry. A discovery-only model can then return `provider.no-route` even while an earlier stream finishes. Seamless fallback for discovery-only models needs OpenCode to keep the previous registry active until the replacement is ready.
+On V2, background refreshes retain published models while preparing a replacement. A failed refresh never substitutes an incomplete list. Setup waits for discovery, then registers the successful targets; one failed router does not block other routers from being registered. New prompts can therefore wait during `/reload` on OpenCode 2.6.7. That release's [full reload detaches the current registry before building a replacement](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/location-services.ts#L245-L253). A discovery-only model can return `provider.no-route` if its discovery fails, even while an earlier stream finishes. Seamless fallback needs OpenCode to keep the previous registry active until the replacement is ready.
 
 To keep a critical model usable after a failed discovery, configure that model explicitly in OpenCode. Use the same endpoint and credentials for the provider and plugin discovery, and replace the example model ID and limits with the router's values. This is ordinary OpenCode configuration, not a local discovery cache.
 
