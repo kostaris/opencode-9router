@@ -218,9 +218,15 @@ function resolveTargets(
  * ponytail: a provider removed from config stays listed until restart; needs
  * host-side provenance to tell it from our own registration.
  */
-function snapshots(): Map<string, CapturedProvider[]> {
+function snapshots(): Map<string, Snapshot> {
   const store = globalThis as { [key: symbol]: unknown };
-  return (store[Symbol.for("opencode-9router.snapshots")] ??= new Map()) as Map<string, CapturedProvider[]>;
+  return (store[Symbol.for("opencode-9router.snapshots")] ??= new Map()) as Map<string, Snapshot>;
+}
+
+/** Published inventory plus the targets discovery has already dealt with. */
+interface Snapshot {
+  providers: CapturedProvider[];
+  covered: string[];
 }
 
 /**
@@ -284,30 +290,17 @@ export const nineRouterV2: Plugin.Plugin = {
     const source: { providers: CapturedProvider[] } = { providers: [] };
     const snapshotKey = JSON.stringify([ctx.location?.directory, ctx.options]);
     const remember = (providers: CapturedProvider[]) => {
-      if (providers.length) snapshots().set(snapshotKey, providers);
+      if (providers.length) snapshots().set(snapshotKey, { providers, covered: [...covered] });
     };
     const lifetime = new AbortController();
     const { signal } = lifetime;
     let refreshRunning = false;
     let refreshPending = false;
     let publication: Promise<void> | undefined;
-    /** Targets whose inventory has been published by this instance. */
+    /** Targets already discovered, or attempted by a pass after setup. */
     const covered = new Set<string>();
-    /** Held prompts and the targets each still needs discovery to attempt. */
-    let waiters: Array<{ needs: string[]; release: () => void }> = [];
-    /** Release the prompts a finished pass satisfies; no argument releases all. */
-    const releaseWaiters = (attempted?: readonly string[]): void => {
-      waiters = waiters.filter((waiter) => {
-        if (attempted && !waiter.needs.every((id) => attempted.includes(id))) return true;
-        waiter.release();
-        return false;
-      });
-    };
-    const cover = (targets: readonly ProviderTarget[], results: ReadonlyArray<unknown>): void => {
-      targets.forEach((target, i) => {
-        if (results[i]) covered.add(targetID(target));
-      });
-    };
+    /** Held prompts, released by the next completed pass. */
+    const waiters: Array<() => void> = [];
     // Host registry may still contain these old key/URL pairs after a rejected publication.
     let lastPublished = source.providers;
     /** Discover and map models for the given resolved targets. */
@@ -384,10 +377,10 @@ export const nineRouterV2: Plugin.Plugin = {
       }
     };
 
-    /** Returns the targets attempted, `[]` when another pass must follow, or nothing on failure. */
-    const refresh = async (): Promise<string[] | undefined> => {
+    /** Resolves false only when another pass must follow before prompts may go. */
+    const refresh = async (): Promise<boolean> => {
       const settings = await listTargets();
-      if (!settings || signal.aborted) return;
+      if (!settings || signal.aborted) return true;
 
       const { targets, echoed } = settings;
       if (echoed.size) {
@@ -395,27 +388,20 @@ export const nineRouterV2: Plugin.Plugin = {
         const safe = stripEchoes(source.providers, echoed);
         await publish(safe, safe);
         refreshPending = true; // Re-list to find any user-owned credential.
-        return [];
+        return false;
       }
 
       const results = await discoverTargets(targets);
-      if (signal.aborted) return;
-      let candidate = results.filter((provider) => provider !== null);
-      if (candidate.length !== results.length) {
-        // One router down: published ones stay as they are, but a healthy
-        // router new to these settings must not wait for it.
-        const added = candidate.filter((provider) => !source.providers.some((current) =>
-          current.key === provider.key &&
-          current.info.settings?.baseURL === provider.info.settings?.baseURL));
-        candidate = [
-          ...source.providers.filter((current) => !added.some((provider) => provider.key === current.key)),
-          ...added,
-        ];
-      }
+      if (signal.aborted) return true;
+      // A router that failed keeps its published entry; the others update.
+      const candidate = results
+        .map((result, i) => result ?? source.providers.find((current) => current.key === targets[i].key))
+        .filter((provider) => provider !== undefined);
       const signature = JSON.stringify(candidate);
       if (source.providers !== lastPublished || JSON.stringify(lastPublished) !== signature) await publish(candidate);
-      cover(targets, results);
-      return targets.map(targetID);
+      for (const target of targets) covered.add(targetID(target));
+      remember(source.providers);
+      return true;
     };
 
     /** Coalesce refresh requests so only one discovery runs at a time. */
@@ -434,11 +420,17 @@ export const nineRouterV2: Plugin.Plugin = {
           while (refreshPending && !signal.aborted) {
             refreshPending = false;
             current = new Set();
-            releaseWaiters(await refresh());
+            const waiting = waiters.splice(0);
+            let done = true; // A failed refresh releases too.
+            try {
+              done = await refresh();
+            } finally {
+              if (done || signal.aborted) for (const release of waiting) release();
+              else waiters.push(...waiting);
+            }
             reported = current;
           }
         } catch {
-          releaseWaiters(); // Never leave a prompt held by a failed refresh.
           if (!signal.aborted) await log("error", "Provider refresh failed; retaining published definitions");
         }
       })().finally(() => {
@@ -451,13 +443,16 @@ export const nineRouterV2: Plugin.Plugin = {
     // background (the zero-delay retry below). Only a cold setup waits.
     const stale = snapshots().get(snapshotKey);
     if (stale) {
-      source.providers = restorable(stale, ctx.options);
+      source.providers = restorable(stale.providers, ctx.options);
+      for (const id of stale.covered) covered.add(id);
     } else {
       const initial = await listTargets();
       if (initial) {
         const results = await discoverTargets(initial.targets);
         source.providers = results.filter((provider) => provider !== null);
-        cover(initial.targets, results);
+        initial.targets.forEach((target, i) => {
+          if (results[i]) covered.add(targetID(target));
+        });
       }
     }
     await ctx.provider.transform((editor) => {
@@ -483,22 +478,21 @@ export const nineRouterV2: Plugin.Plugin = {
 
     lastPublished = source.providers;
     remember(source.providers);
-    // Cold start: OpenCode loads `providers` config after this setup, so hold
-    // prompts until discovery has attempted whatever setup could not see.
+    // OpenCode loads `providers` config after this setup, so hold prompts while
+    // any configured router has not been discovered or attempted yet.
     // ponytail: the hook cannot be scoped to a model, so any first prompt waits.
-    if (!stale) {
-      let gate: Promise<void> | undefined;
-      await ctx.session?.hook("prompt", () =>
-        (gate ??= (async () => {
-          const needs = (await listTargets())?.targets.map(targetID).filter((id) => !covered.has(id));
-          if (!needs?.length || signal.aborted) return;
-          await new Promise<void>((release) => {
-            waiters.push({ needs, release });
-            scheduleRefresh();
-          });
-        })()),
-      );
-    }
+    let gate: Promise<void> | undefined;
+    await ctx.session?.hook("prompt", () =>
+      (gate ??= (async () => {
+        const settings = await listTargets();
+        if (!settings || signal.aborted) return;
+        if (settings.targets.every((target) => covered.has(targetID(target)))) return;
+        await new Promise<void>((release) => {
+          waiters.push(release);
+          scheduleRefresh();
+        });
+      })()),
+    );
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({ signal })) {
@@ -521,7 +515,7 @@ export const nineRouterV2: Plugin.Plugin = {
 
     return async () => {
       lifetime.abort();
-      releaseWaiters();
+      for (const release of waiters.splice(0)) release();
       for (const retryTimer of retryTimers) {
         clearTimeout(retryTimer);
       }

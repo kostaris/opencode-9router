@@ -49,6 +49,40 @@ test("cold start holds prompts only for routers that appear after setup", { time
   assert.ok(!host.view().has("9router-down"));
 });
 
+test("held prompts release when settings change, and a reload still waits for unseen routers", { timeout: 5000 }, async (t) => {
+  t.mock.method(globalThis, "fetch", async () => inventory("vendor/model"));
+  const hooked = (host) => {
+    let prompt;
+    host.ctx.session = { hook: async (_name, fn) => { prompt = fn; } };
+    return () => prompt();
+  };
+  const late = (url) => [{ id: "9router-late", settings: { baseURL: url } }];
+
+  const host = registry();
+  host.ctx.options = {};
+  const prompt = hooked(host);
+  const cleanup = await nineRouterV2.setup(host.ctx);
+  let lists = 0;
+  // The URL the prompt saw is gone by the time discovery runs.
+  host.ctx.provider.list = async () => late(lists++ ? "https://edited.test" : "https://first.test");
+  await prompt();
+  await cleanup();
+
+  // Snapshot from setup only: a router it never saw still holds the prompt.
+  globalThis[Symbol.for("opencode-9router.snapshots")].clear();
+  const before = registry();
+  before.ctx.options = {};
+  await (await nineRouterV2.setup(before.ctx))();
+  const after = registry();
+  after.ctx.options = {};
+  after.ctx.provider.list = async () => late("https://late.test");
+  const next = hooked(after);
+  const done = await nineRouterV2.setup(after.ctx);
+  t.after(done);
+  await next();
+  assert.ok(after.view().has("9router-late"));
+});
+
 test("a reload serves the previous inventory without waiting, and keeps it when discovery fails", { timeout: 5000 }, async (t) => {
   let down = false;
   t.mock.method(globalThis, "fetch", async () => (down ? new Response(null, { status: 503 }) : inventory("vendor/model")));
@@ -132,23 +166,21 @@ test("initial registration waits for all targets and background refresh publishe
   startup.resolve(inventory("vendor/original"));
   const cleanup = await settingUp;
   t.after(cleanup);
-  const previous = host.view();
   assert.deepEqual(host.ids(), [["vendor/original"], ["vendor/other"]]);
 
-  const failed = deferred();
-  result = (url) => {
-    if (url === `${routers[0]}/v1/models`) return inventory("vendor/updated");
-    failed.resolve();
-    return new Response(null, { status: 503 });
-  };
-  host.emit();
-  await failed.promise;
-  await setImmediate();
-  assert.equal(host.view(), previous);
-
-  result = () => inventory("vendor/updated");
-  host.reject(true);
+  result = (url) => url === `${routers[0]}/v1/models`
+    ? inventory("vendor/updated")
+    : new Response(null, { status: 503 });
   let reloading = host.nextReload();
+  host.emit();
+  await reloading;
+  await setImmediate();
+  assert.deepEqual(host.ids(), [["vendor/updated"], ["vendor/other"]], "only the failed router stays");
+  const previous = host.view();
+
+  result = () => inventory("vendor/next");
+  host.reject(true);
+  reloading = host.nextReload();
   host.emit();
   await reloading;
   await setImmediate();
@@ -160,8 +192,8 @@ test("initial registration waits for all targets and background refresh publishe
   reloading = host.nextReload();
   host.emit();
   await reloading;
-  assert.deepEqual(host.ids(), [["vendor/updated"], ["vendor/updated"]]);
-  assert.deepEqual([...previous.values()].map(({ models }) => models[0].id), ["vendor/original", "vendor/other"]);
+  assert.deepEqual(host.ids(), [["vendor/next"], ["vendor/next"]]);
+  assert.deepEqual([...previous.values()].map(({ models }) => models[0].id), ["vendor/updated", "vendor/other"]);
 
   const started = deferred();
   const aborted = deferred();
