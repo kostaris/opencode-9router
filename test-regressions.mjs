@@ -52,7 +52,9 @@ assert.ok(!logs.join().includes("sk-secret"));
 
 // V2: a providers[] entry reuses the same-key provider's endpoint; a failed
 // refresh keeps the previous inventory; a key never follows to another URL.
+const fresh = () => globalThis[Symbol.for("opencode-9router.snapshots")]?.clear(); // cold setup
 const run = async (options, records, check) => {
+  fresh();
   let publish, emit;
   const published = new Map();
   calls.length = 0;
@@ -109,6 +111,7 @@ for (const [options, userKey] of [
   [{ apiKey: "SAME" }, "SAME"],
 ]) {
   const config = { baseURL: "http://remote.test/v1", ...(userKey ? { apiKey: userKey } : {}) };
+  fresh();
   const records = [];
   let publish, emit, settings;
   const replay = () => publish({ get: () => undefined, add: ({ info }) => {
@@ -146,6 +149,7 @@ for (const [options, userKey] of [
 }
 // An echoed key plus a reload that keeps failing must not spin.
 {
+  fresh();
   let emit, reloads = 0;
   const records = [];
   const cleanup = await nineRouterV2.setup({

@@ -212,6 +212,32 @@ function resolveTargets(
   return Array.from(targets.values());
 }
 
+/**
+ * Last published inventory per project and plugin options, so a reloaded
+ * instance can serve it while rediscovering. RAM only; lost on restart.
+ * ponytail: a provider removed from config stays listed until restart; needs
+ * host-side provenance to tell it from our own registration.
+ */
+function snapshots(): Map<string, CapturedProvider[]> {
+  const store = globalThis as { [key: symbol]: unknown };
+  return (store[Symbol.for("opencode-9router.snapshots")] ??= new Map()) as Map<string, CapturedProvider[]>;
+}
+
+/**
+ * Keep only keys the plugin options supplied. A key from OpenCode config is
+ * re-applied by the host, and must not follow a URL the user has since changed.
+ */
+function restorable(providers: CapturedProvider[], options: PluginOptions): CapturedProvider[] {
+  const entries = Array.isArray(options.providers) ? options.providers : [];
+  const own = new Set([options, ...entries].map((entry) => asString((entry as Record<string, unknown>)?.apiKey)));
+  return providers.map((provider) => {
+    const { apiKey, ...settings } = provider.info.settings ?? {};
+    return apiKey && !own.has(asString(apiKey))
+      ? { ...provider, info: { ...provider.info, settings } }
+      : provider;
+  });
+}
+
 /** Build the V2 provider info record for a target. */
 function buildProviderInfo(
   key: string,
@@ -251,6 +277,10 @@ export const nineRouterV2: Plugin.Plugin = {
     };
 
     const source: { providers: CapturedProvider[] } = { providers: [] };
+    const snapshotKey = JSON.stringify([ctx.location?.directory, ctx.options]);
+    const remember = (providers: CapturedProvider[]) => {
+      if (providers.length) snapshots().set(snapshotKey, providers);
+    };
     const lifetime = new AbortController();
     const { signal } = lifetime;
     let refreshRunning = false;
@@ -323,6 +353,7 @@ export const nineRouterV2: Plugin.Plugin = {
         publication = ctx.provider.reload();
         await publication;
         lastPublished = candidate;
+        remember(candidate);
       } catch {
         source.providers = rollback;
         throw new Error("Provider registry rejected the refresh");
@@ -378,9 +409,15 @@ export const nineRouterV2: Plugin.Plugin = {
       });
     };
 
-    // Wait for discovery before registering. No prior inventory exists on cold setup.
-    const initial = await listTargets();
-    if (initial) source.providers = (await discoverTargets(initial.targets)).filter((provider) => provider !== null);
+    // A reload registers the previous inventory at once and rediscovers in the
+    // background (the zero-delay retry below). Only a cold setup waits.
+    const stale = snapshots().get(snapshotKey);
+    if (stale) {
+      source.providers = restorable(stale, ctx.options);
+    } else {
+      const initial = await listTargets();
+      if (initial) source.providers = (await discoverTargets(initial.targets)).filter((provider) => provider !== null);
+    }
     await ctx.provider.transform((editor) => {
       for (const provider of source.providers) {
         if (editor.get(provider.key)) {
@@ -403,6 +440,7 @@ export const nineRouterV2: Plugin.Plugin = {
     });
 
     lastPublished = source.providers;
+    remember(source.providers);
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({ signal })) {

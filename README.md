@@ -363,9 +363,11 @@ The plugin reads only 9Router's `/v1/models` and, for legacy routes, `/v1/models
 
 ### Reload and discovery failures
 
-On V2, background refreshes retain published models while preparing a replacement. A failed refresh never substitutes an incomplete list. Setup waits for discovery, then registers the successful targets; one failed router does not block other routers from being registered. New prompts can therefore wait during `/reload` on OpenCode 2.6.7. That release's [full reload detaches the current registry before building a replacement](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/location-services.ts#L245-L253). A discovery-only model can return `provider.no-route` if its discovery fails, even while an earlier stream finishes. Seamless fallback needs OpenCode to keep the previous registry active until the replacement is ready.
+On V2, background refreshes retain published models while preparing a replacement. A failed refresh never substitutes an incomplete list. A first load waits for discovery, then registers the successful targets; one failed router does not block the others.
 
-To keep a critical model usable after a failed discovery, configure that model explicitly in OpenCode. Use the same endpoint and credentials for the provider and plugin discovery, and replace the example model ID and limits with the router's values. This is ordinary OpenCode configuration, not a local discovery cache.
+On `/reload`, the new instance registers the previously published inventory immediately and rediscovers in the background. A failed discovery keeps that inventory. It is held in the server's memory only, per project and plugin options, and is lost when the server restarts. A provider removed from config can stay listed until then.
+
+After a restart there is nothing to reuse. To keep a critical model usable if discovery fails then, configure that model explicitly in OpenCode. Use the same endpoint and credentials for the provider and plugin discovery, and replace the example model ID and limits with the router's values. This is ordinary OpenCode configuration, not a local discovery cache.
 
 ```jsonc
 {

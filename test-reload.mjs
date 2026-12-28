@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 import { nineRouterV2 } from "./dist/v2.js";
+
+beforeEach(() => globalThis[Symbol.for("opencode-9router.snapshots")]?.clear());
+
+test("a reload serves the previous inventory without waiting, and keeps it when discovery fails", { timeout: 5000 }, async (t) => {
+  let down = false;
+  t.mock.method(globalThis, "fetch", async () => (down ? new Response(null, { status: 503 }) : inventory("vendor/model")));
+  const first = registry();
+  await (await nineRouterV2.setup(first.ctx))();
+  down = true;
+  const second = registry();
+  const cleanup = await nineRouterV2.setup(second.ctx);
+  t.after(cleanup);
+  assert.deepEqual(second.ids(), [["vendor/model"], ["vendor/model"]]);
+  await setImmediate();
+  assert.deepEqual(second.ids(), [["vendor/model"], ["vendor/model"]]);
+});
 
 function deferred() {
   let resolve;
