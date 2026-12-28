@@ -346,7 +346,8 @@ export const nineRouterV2: Plugin.Plugin = {
 
       const candidate = await discoverTargets(targets);
       if (signal.aborted || !candidate.every((provider) => provider !== null)) return;
-      if (JSON.stringify(lastPublished) !== JSON.stringify(candidate)) await publish(candidate);
+      const signature = JSON.stringify(candidate);
+      if (source.providers !== lastPublished || JSON.stringify(lastPublished) !== signature) await publish(candidate);
     };
 
     /** Coalesce refresh requests so only one discovery runs at a time. */

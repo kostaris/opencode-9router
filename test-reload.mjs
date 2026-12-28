@@ -155,3 +155,28 @@ test("withdraws a mismatched credential before blocking on rediscovery", { timeo
   assert.deepEqual(host.ids(), [["vendor/model"]]);
   release.resolve();
 });
+
+test("a rejected key withdrawal can recover the same valid inventory and settings", { timeout: 5000 }, async (t) => {
+  const host = registry();
+  const [baseURL] = routers;
+  host.ctx.options = { baseURL, apiKey: "fixture" };
+  t.mock.method(globalThis, "fetch", async () => inventory("vendor/model"));
+  const cleanup = await nineRouterV2.setup(host.ctx);
+  t.after(cleanup);
+  host.ctx.provider.list = async () => [{ id: "9router", settings: { baseURL: "https://changed.test", apiKey: "fixture" } }];
+  host.reject(true);
+  let reloading = host.nextReload();
+  host.emit();
+  await reloading;
+  await setImmediate();
+
+  host.reject(false);
+  host.rebuild();
+  const key = () => host.view().get("9router").info.settings.apiKey;
+  assert.equal(key(), undefined);
+  host.ctx.provider.list = async () => [];
+  reloading = host.nextReload();
+  host.emit();
+  await reloading;
+  assert.equal(key(), "fixture");
+});
